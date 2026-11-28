@@ -4587,10 +4587,13 @@ function printPreopSheet(a, f, cal) {
 // Templates: pick one for a patient, it fills the form, then every line is edited for that patient.
 // More templates (GI: ARM, Lump abdomen; Urology: General, Hypospadias, Bladder exstrophy, Epispadias, PUJO) go in this list.
 const WU_NEG = [['pallor', 'Pallor'], ['icterus', 'Icterus'], ['cyanosis', 'Cyanosis'], ['clubbing', 'Clubbing'], ['lymph', 'Lymphadenopathy'], ['edema', 'Edema']];
-const WU_PA = `Inspection: Abdomen non-distended. Umbilicus central and inverted. Moves with respiration. No visible lump, dilated veins or peristalsis. Hernial orifices free.
-Palpation: Soft, non-tender. No guarding or rigidity. No palpable lump. No hepatosplenomegaly. No renal angle tenderness.
-Percussion: Tympanitic note. No free fluid.
-Auscultation: Bowel sounds heard normally.`;
+// Per Abdomen in four parts, normal findings written along her checklist (Nidhi, 2026-11-28).
+const WU_PA = [
+  ['pa_insp', 'Inspection', 'Shape of abdomen normal; no distension or localised bulge. Moves with respiration, all parts moving symmetrically. Skin over the abdomen normal, no scars. No dilated veins. Umbilicus normal, central and inverted. No visible pulsation, peristalsis or mass. Flanks not full. Hernial orifices free. External genitalia normal.'],
+  ['pa_palp', 'Palpation', 'Soft. No guarding or rigidity. No area of warmth or tenderness. No organomegaly: liver, spleen and kidneys not palpable. No palpable mass. No renal angle tenderness.'],
+  ['pa_perc', 'Percussion', 'Tympanitic note. Liver span normal for age. No shifting dullness. No fluid thrill. Renal angles resonant.'],
+  ['pa_ausc', 'Auscultation', 'Bowel sounds normal. No bruit.'],
+];
 const WORKUP_TEMPLATES = [
   { id: 'general', group: 'General', name: 'General', sections: [
     { title: 'History', items: [
@@ -4603,6 +4606,7 @@ const WORKUP_TEMPLATES = [
       ['birth', 'Birth History', 'FT/NVD/CIAB. Passed urine and meconium on D1 of life. No H/o NICU admission.'],
       ['dev', 'Developmental History', 'Development appropriate for age.'],
       ['imm', 'Immunisation History', 'Immunised as per age.'],
+      ['treatment', 'Treatment History', ''],
       ['family', 'Family History', 'No significant family history.'],
       ['personal', 'Personal History', 'Diet: mixed. Appetite normal. Sleep normal. Bowel and bladder habits normal.'],
       ['menstrual', 'Menstrual History', '', 'girl'],
@@ -4615,7 +4619,7 @@ const WORKUP_TEMPLATES = [
       ['h2t', 'Head to Toe Examination', ''],
     ] },
     { title: 'Systemic Examination', items: [
-      ['pa', 'Per Abdomen', WU_PA],
+      ['pa', 'Per Abdomen', ''],
       ['rs', 'Respiratory System', 'Bilateral equal air entry. No added sounds.'],
       ['cvs', 'Cardiovascular System', 'S1 and S2 heard normally. No murmurs.'],
       ['cns', 'Central Nervous System', 'Conscious and oriented. No focal neurological deficit.'],
@@ -4631,6 +4635,7 @@ function workupFill(t, a) {
   const f = { tpl: t.id };
   for (const s of t.sections) for (const [k, , def] of s.items) if (def) f[k] = def;
   for (const [k] of WU_NEG) f['neg_' + k] = 'no';
+  for (const [k, , def] of WU_PA) f[k] = def;
   f.dx = a.diagnosis || '';
   f.plan = a.planned_surgery || '';
   return wuPatient(f, a);
@@ -4644,7 +4649,8 @@ function wuPatient(f, a) {
 }
 function anthroText(f, a) {
   const mo = ageMonths(a, S.meta.today), c = (k, v) => centileText(growthCentile(k, a.sex, mo, v));
-  return [f.weight && `Weight ${f.weight} kg${c('wfa', f.weight) ? ` (${c('wfa', f.weight)})` : ''}`, f.height && `Height ${f.height} cm${c('hfa', f.height) ? ` (${c('hfa', f.height)})` : ''}`].filter(Boolean).join(', ');
+  return [f.weight && `Weight ${f.weight} kg${c('wfa', f.weight) ? ` (${c('wfa', f.weight)})` : ''}`, f.height && `Height ${f.height} cm${c('hfa', f.height) ? ` (${c('hfa', f.height)})` : ''}`,
+    f.hc && `Head circumference ${f.hc} cm${c('hcfa', f.hc) ? ` (${c('hcfa', f.hc)})` : ''}`].filter(Boolean).join(', ');
 }
 // The printed body: section headings, then "Label: text" (several lines kept).
 function workupBody(t, f, a) {
@@ -4660,8 +4666,13 @@ function workupBody(t, f, a) {
         if (text) rows.push(h('div', { class: 'wuitem' }, text));
         continue;
       }
-      if (k === 'vitals') text = [f.pulse && `Pulse ${f.pulse}/min`, f.bp && `BP ${f.bp} mmHg`, f.temp && `Temperature ${f.temp} °F`].filter(Boolean).join(', ');
+      if (k === 'vitals') text = [f.pulse && `Pulse ${f.pulse}/min`, f.rr && `Respiratory rate ${f.rr}/min`, f.bp && `BP ${f.bp} mmHg`, f.temp && `Temperature ${f.temp} °F`].filter(Boolean).join(', ');
       if (k === 'anthro') text = anthroText(f, a);
+      if (k === 'pa' && WU_PA.some(([x]) => f[x])) {
+        rows.push(h('div', { class: 'wuitem' }, h('b', {}, label + ':'), WU_PA.filter(([x]) => f[x]).map(([x, l]) => h('div', { class: 'wusub' }, h('i', {}, l + ': '), h('span', { class: 'wutext' }, f[x])))));
+        if (text) rows.push(h('div', { class: 'wuitem wutext' }, text));
+        continue;
+      }
       if (!text) continue;
       rows.push(flag === 'solo' ? h('div', { class: 'wuitem wutext' }, text) : h('div', { class: 'wuitem' }, h('b', {}, label + ': '), h('span', { class: 'wutext' }, text)));
     }
@@ -4681,7 +4692,7 @@ async function workupPopup(a) {
     try { await api('PUT', '/api/workup/' + encodeURIComponent(a.id), { f: { ...f, ...meta } }); if (!quiet) toast('Work up saved'); } catch (e) { toast(e.message, true); }
   };
   // Start from: a template (built-in or saved by someone) or a previous patient's work-up, found with a search bar.
-  const PATIENT_KEYS = ['weight', 'height', 'pulse', 'bp', 'temp', 'prof', 'by', 'written'];
+  const PATIENT_KEYS = ['weight', 'height', 'hc', 'pulse', 'rr', 'bp', 'temp', 'prof', 'by', 'written'];
   const startFrom = (src) => {
     if (f && !confirm('Start again from this? What is typed now will be replaced.')) return;
     const base = { ...src };
@@ -4734,14 +4745,20 @@ async function workupPopup(a) {
           h('span', { class: 'small muted' }, 'Tick only what is present')));
         } else if (k === 'vitals') {
           parts.push(h('div', { class: 'preoprow' }, h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Pulse (/min)'), short('pulse')),
+            h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Respiratory rate (/min)'), short('rr')),
             h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'BP (mmHg)'), short('bp', 'e.g. 96/60')),
             h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Temperature (°F)'), short('temp'))));
+        } else if (k === 'pa') {
+          parts.push(h('div', { class: 'flabel wupa' }, 'Per Abdomen'));
+          for (const [x, l] of WU_PA) parts.push(h('label', { class: 'field wupasub' }, h('span', { class: 'flabel' }, l), area(x, x === 'pa_ausc' ? 1 : 3)));
+          if (f.pa) parts.push(h('label', { class: 'field wupasub' }, h('span', { class: 'flabel' }, 'Per Abdomen (earlier note)'), area('pa', 4)));
         } else if (k === 'anthro') {
           const out = h('div', { class: 'small wucent' });
           const show = () => { out.textContent = anthroText(f, a) ? 'WHO: ' + anthroText(f, a) : ''; };
           const num = (key, ph) => h('input', { value: f[key] || '', placeholder: ph, inputmode: 'decimal', class: 'short', oninput: (e) => { f[key] = e.target.value; show(); } });
           parts.push(h('div', { class: 'preoprow' }, h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Weight (kg)'), num('weight')),
-            h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Height / length (cm)'), num('height'))), out);
+            h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Height / length (cm)'), num('height')),
+            h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Head circumference (cm)'), num('hc'))), out);
           show();
         } else {
           const rows = k === 'pa' ? 5 : ['hopi', 'h2t', 'local'].includes(k) ? 4 : flag === 'line' ? 1 : 2;
