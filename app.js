@@ -3255,8 +3255,8 @@ const HOSPITAL_HEAD = (title) => h('div', { class: 'ophead' },
   h('div', { class: 'opdept' }, 'DEPARTMENT OF PAEDIATRIC SURGERY', h('br'), title));
 const signBlock = (signed) => h('div', { class: 'opsign' }, h('div', {}, signed && signed.name ? [h('b', {}, signed.name), h('br'), signed.designation || '', h('br'), 'Department of Paediatric Surgery'] : 'Signature'));
 const mySignature = () => ({ name: S.user.name, designation: { admin: 'Senior Resident', sr: 'Senior Resident', jr: 'Junior Resident', consultant: 'Consultant' }[S.user.role] || '' });
-function printSheet(title, parts, signed, noHospital) {
-  const sheet = h('div', { id: 'sheet-root', class: 'docsheet' }, noHospital ? h('div', { class: 'ophead' }, h('div', { class: 'opdept' }, 'DEPARTMENT OF PAEDIATRIC SURGERY', h('br'), title)) : HOSPITAL_HEAD(title), ...parts, signed === false ? '' : signBlock(signed));
+function printSheet(title, parts, signed, noHospital, cls) {
+  const sheet = h('div', { id: 'sheet-root', class: 'docsheet' + (cls ? ' ' + cls : '') }, noHospital ? h('div', { class: 'ophead' }, h('div', { class: 'opdept' }, 'DEPARTMENT OF PAEDIATRIC SURGERY', h('br'), title)) : HOSPITAL_HEAD(title), ...parts, signed === false ? '' : signBlock(signed));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
@@ -4496,7 +4496,7 @@ async function preopPopup(a) {
 function printPreopPlain(a, f) {
   printSheet('PRE-OP INSTRUCTIONS', [
     docGrid([['Name', a.name], ['Age / Sex', ageSex(a, S.meta.today)], ['UHID', a.ip_no], ['Date', fmtDate(f.written)], ['Professor I/c', f.prof], ['Notes written by', f.by], ['Bed', a.bed]]),
-    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: f.by, designation: S.user.name === f.by ? mySignature().designation : '' }, true);
+    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: f.by, designation: S.user.name === f.by ? mySignature().designation : '' }, true, 'preopa4');
 }
 // Clinical Notes sheet (M.R.-3): only the values, placed in the sheet's blanks. Places measured from her photo (sheet about 215 × 282 mm).
 function printPreopSheet(a, f, cal) {
