@@ -3255,8 +3255,8 @@ const HOSPITAL_HEAD = (title) => h('div', { class: 'ophead' },
   h('div', { class: 'opdept' }, 'DEPARTMENT OF PAEDIATRIC SURGERY', h('br'), title));
 const signBlock = (signed) => h('div', { class: 'opsign' }, h('div', {}, signed && signed.name ? [h('b', {}, signed.name), h('br'), signed.designation || '', h('br'), 'Department of Paediatric Surgery'] : 'Signature'));
 const mySignature = () => ({ name: S.user.name, designation: { admin: 'Senior Resident', sr: 'Senior Resident', jr: 'Junior Resident', consultant: 'Consultant' }[S.user.role] || '' });
-function printSheet(title, parts, signed) {
-  const sheet = h('div', { id: 'sheet-root', class: 'docsheet' }, HOSPITAL_HEAD(title), ...parts, signed === false ? '' : signBlock(signed));
+function printSheet(title, parts, signed, noHospital) {
+  const sheet = h('div', { id: 'sheet-root', class: 'docsheet' }, noHospital ? h('div', { class: 'ophead' }, h('div', { class: 'opdept' }, 'DEPARTMENT OF PAEDIATRIC SURGERY', h('br'), title)) : HOSPITAL_HEAD(title), ...parts, signed === false ? '' : signBlock(signed));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
@@ -4409,12 +4409,13 @@ function preopLines(f) {
     const at = new Date(`${f.op_date || S.meta.today}T${f.op_time || '08:00'}:00`);
     const when = (hrs) => { const t = new Date(at.getTime() - (parseFloat(hrs) || 0) * 36e5); const day = localStamp(t).slice(0, 10); return `${clock(t)}${day !== (f.op_date || '') ? ` (${dmyShort(day)})` : ''}`; };
     const parts = [['Solids', f.npo_solid], ['Semi-solids', f.npo_semi], ...(f.bf_on === 'no' ? [] : [['Breast feeds', f.npo_bf]]), ['Clear fluids', f.npo_clear]].filter(([, x]) => x !== '' && x != null);
-    out.push([`NPO (surgery at ${clock(at)})`, ...parts.map(([l, x]) => `${l}: ${x} hours, nil after ${when(x)}`)]);
+    // Only the times are printed (Nidhi, 2026-11-28): "Solids: 12:00 AM".
+    out.push(['NPO', ...parts.map(([l, x]) => `${l}: ${when(x)}`)]);
   }
   const abx = (key, mgkg, other, table) => {
     if (!key) return '';
     const [name, , ast] = key === 'other' ? [`Inj ${(other || '__').toUpperCase()}`, 0, false] : table[key] || ['Inj __', 0, false];
-    return `${name} ${dose(mgkg)} mg IV${ast ? ' AST' : ''}, send vial to OT (${mgkg || '__'} mg/kg)`;
+    return `${name} ${dose(mgkg)} mg IV${ast ? ' AST' : ''}, send vial to OT`;
   };
   const a1 = abx(f.abx1, f.abx1_mgkg, f.abx1_other, PREOP_ABX1), a2 = abx(f.abx2, f.abx2_mgkg, f.abx2_other, PREOP_ABX2);
   if (a1 || a2) out.push(['Antibiotics', ...[a1, a2].filter(Boolean)]);
@@ -4495,7 +4496,7 @@ async function preopPopup(a) {
 function printPreopPlain(a, f) {
   printSheet('PRE-OP INSTRUCTIONS', [
     docGrid([['Name', a.name], ['Age / Sex', ageSex(a, S.meta.today)], ['UHID', a.ip_no], ['Date', fmtDate(f.written)], ['Professor I/c', f.prof], ['Notes written by', f.by], ['Bed', a.bed]]),
-    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: f.by, designation: S.user.name === f.by ? mySignature().designation : '' });
+    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: f.by, designation: S.user.name === f.by ? mySignature().designation : '' }, true);
 }
 // Clinical Notes sheet (M.R.-3): only the values, placed in the sheet's blanks. Places measured from her photo (sheet about 215 × 282 mm).
 function printPreopSheet(a, f, cal) {
