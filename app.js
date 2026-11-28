@@ -1234,7 +1234,8 @@ function patientCard(a, date, refresh) {
         h('div', { class: 'rtitle' }, h('span', { class: 'bedno' }, a.bed_on_date), h('a', { href: '#patient/' + id, class: 'rname' }, a.name),
           // Ward Rounds: Investigations beside the name (Nidhi, 2026-10-31; she took the Discharge Summary icon off again); ICU has it in its tiles.
           icu ? '' : h('span', { class: 'namebtns' },
-            h('button', { type: 'button', class: 'icutile slim', onclick: () => investigationsPopup(a) }, 'Investigations'))),
+            h('button', { type: 'button', class: 'icutile slim', onclick: () => investigationsPopup(a) }, 'Investigations'),
+            h('button', { type: 'button', class: 'icutile slim', onclick: () => preopPopup(a) }, 'Pre-op instructions'))),
         h('div', { class: 'muted small' }, [a.ip_no && `UHID ${a.ip_no}`, dayNo(a, date) && `Day ${dayNo(a, date)} of admission`,
           icu && a.birth_weight && `BW ${a.birth_weight} g`, icu && a.gestation && `GA ${a.gestation} wk`, icu && a.current_weight && `Wt ${a.current_weight} g`,
           !icu && a.weight && `Wt ${a.weight} kg`].filter(Boolean).join(' · ')),
@@ -3186,7 +3187,8 @@ function icuTiles(a, onSaved) {
     tile('', 'Clinical Details', () => clinicalPopup(a, onSaved), filled),
     tile('', 'Investigations', () => investigationsPopup(a)),
     tile('', 'OT Notes', () => otNotesPopup(a)),
-    tile('', 'Progress Notes', () => progressPopup(a, onSaved)));
+    tile('', 'Progress Notes', () => progressPopup(a, onSaved)),
+    tile('', 'Pre-op instructions', () => preopPopup(a)));
 }
 // Discharge Summary: a large icon under the worklist in the ICU card's corner (what goes in it is still to be decided).
 function dischargeSummaryBtn(a) {
@@ -4386,6 +4388,126 @@ function printDischargeWard(v, signed) {
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
   const st = h('style', {}, '@page { size: A4 portrait; margin: 18mm 18mm; }');
+  document.head.append(st);
+  window.print();
+  st.remove(); document.body.classList.remove('print-sheet'); sheet.remove();
+}
+
+// ---------- Pre-op instructions (Nidhi, 2026-11-28) ----------
+// A tile on the Rounds card opens a form built from her template; it prints on plain A4 or onto the hospital's Clinical Notes sheet
+// (only the values, placed in the sheet's blanks; the place can be nudged and the paper size set, kept on this device).
+const PREOP_ABX1 = { augmentin: ['Inj AUGMENTIN', 30, true], cefotaxime: ['Inj CEFOTAXIME', 30, true], piptaz: ['Inj PIPTAZ', 100, true] };
+const PREOP_ABX2 = { gentamicin: ['Inj GENTAMICIN', 2.5, false], amikacin: ['Inj AMIKACIN', 5, false] };
+const PREOP_BOWEL = { glycerine: 'Glycerine syringing', pcenema: 'PC enema HS & C/M', washes: 'Rectal washes till clear' };
+const dmyShort = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}` : '');
+const clock = (dt) => dt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+function preopLines(f) {
+  const out = [], wt = parseFloat(f.wt) || 0;
+  const dose = (mgkg) => { const d = wt * (parseFloat(mgkg) || 0); return d ? (d >= 10 ? Math.round(d) : Math.round(d * 10) / 10) : '__'; };
+  // 1. NPO from the surgery time: each item stops that many hours before.
+  if (f.npo !== 'off') {
+    const at = new Date(`${f.op_date || S.meta.today}T${f.op_time || '08:00'}:00`);
+    const when = (hrs) => { const t = new Date(at.getTime() - (parseFloat(hrs) || 0) * 36e5); const day = localStamp(t).slice(0, 10); return `${clock(t)}${day !== (f.op_date || '') ? ` (${dmyShort(day)})` : ''}`; };
+    const parts = [['Solids', f.npo_solid], ['Semi-solids', f.npo_semi], ...(f.bf_on === 'no' ? [] : [['Breast feeds', f.npo_bf]]), ['Clear fluids', f.npo_clear]].filter(([, x]) => x !== '' && x != null);
+    out.push([`NPO (surgery at ${clock(at)})`, ...parts.map(([l, x]) => `${l}: ${x} hours, nil after ${when(x)}`)]);
+  }
+  const abx = (key, mgkg, other, table) => {
+    if (!key) return '';
+    const [name, , ast] = key === 'other' ? [`Inj ${(other || '__').toUpperCase()}`, 0, false] : table[key] || ['Inj __', 0, false];
+    return `${name} ${dose(mgkg)} mg IV${ast ? ' AST' : ''}, send vial to OT (${mgkg || '__'} mg/kg)`;
+  };
+  const a1 = abx(f.abx1, f.abx1_mgkg, f.abx1_other, PREOP_ABX1), a2 = abx(f.abx2, f.abx2_mgkg, f.abx2_other, PREOP_ABX2);
+  if (a1 || a2) out.push(['Antibiotics', ...[a1, a2].filter(Boolean)]);
+  if (f.consent !== 'no') out.push('Informed written consent');
+  if (f.hpe !== 'no') out.push('Attach HPE form and OT notes');
+  if (f.bowel === 'glycerine') out.push(`Glycerine syringing (${wt || '__'} + ${wt || '__'}) ml HS and C/M`);
+  else if (f.bowel && PREOP_BOWEL[f.bowel]) out.push(PREOP_BOWEL[f.bowel]);
+  if (f.stomal === 'yes') out.push('Distal stomal washes');
+  for (const l of (f.extra || '').split('\n').map((x) => x.trim()).filter(Boolean)) out.push(l);
+  return out;
+}
+const preopTitle = (f) => `Pre Op Instructions for ${f.surgery || '__'} on ${dmyShort(f.op_date) || '__'}`;
+function preopList(f) {
+  return h('ol', { class: 'preoplist' }, preopLines(f).map((x) => Array.isArray(x)
+    ? h('li', {}, h('b', {}, x[0]), h('div', { class: 'preopsub' }, x.slice(1).map((y) => h('div', {}, y))))
+    : h('li', {}, x)));
+}
+async function preopPopup(a) {
+  let r;
+  try { r = await api('GET', '/api/preop/' + encodeURIComponent(a.id)); } catch (e) { return toast(e.message, true); }
+  const nx = r.next || {}, icu = isIcu(a.bed);
+  const wt0 = icu ? (a.current_weight ? String(Math.round(parseFloat(a.current_weight)) / 1000) : '') : (a.weight || '');
+  const f = {
+    surgery: nx.surgery || a.planned_surgery || '', op_date: nx.date && nx.date >= S.meta.today ? nx.date : addDays(S.meta.today, 1), op_time: '08:00',
+    npo_solid: 8, npo_semi: 6, npo_bf: 4, bf_on: 'yes', npo_clear: 2, abx1: 'augmentin', abx1_mgkg: 30, abx1_other: '', abx2: '', abx2_mgkg: '', abx2_other: '',
+    consent: 'yes', hpe: 'yes', bowel: 'glycerine', stomal: 'no', extra: '', wt: wt0,
+    prof: fullNames(nx.consultant || a.unit) || a.unit || '', by: S.user.name, written: S.meta.today,
+    ...(r.saved ? r.saved.f : {}),
+  };
+  // A saved form for an earlier operation: start the next one's day, surgery and weight fresh.
+  if (r.saved && nx.date && nx.date >= S.meta.today && r.saved.f.op_date !== nx.date) Object.assign(f, { op_date: nx.date, surgery: nx.surgery || f.surgery, written: S.meta.today, by: S.user.name });
+  if (wt0 && !(r.saved && r.saved.f.wt)) f.wt = wt0;
+  const root = document.getElementById('modal-root'), close = () => root.replaceChildren();
+  const preview = h('div', { class: 'preopprev' });
+  const draw = () => preview.replaceChildren(h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f));
+  const inp = (k, attrs = {}) => h('input', { value: f[k] ?? '', ...attrs, oninput: (e) => { f[k] = e.target.value; draw(); } });
+  const sel = (k, opts, onch) => h('select', { onchange: (e) => { f[k] = e.target.value; if (onch) onch(e.target.value); draw(); } }, opts.map(([v, l]) => h('option', { value: v, selected: String(f[k] ?? '') === v }, l)));
+  const fld = (label, ...kids) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), ...kids);
+  const yes = (k, label) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f[k] !== 'no', onchange: (e) => { f[k] = e.target.checked ? 'yes' : 'no'; draw(); } }), label);
+  const mg1 = inp('abx1_mgkg', { inputmode: 'decimal', class: 'short' }), mg2 = inp('abx2_mgkg', { inputmode: 'decimal', class: 'short' });
+  const other1 = inp('abx1_other', { placeholder: 'Drug name' }), other2 = inp('abx2_other', { placeholder: 'Drug name' });
+  const showOther = () => { other1.hidden = f.abx1 !== 'other'; other2.hidden = f.abx2 !== 'other'; };
+  const setDef = (which, table) => (v) => { const d = table[v]; f[which + '_mgkg'] = d ? d[1] : ''; (which === 'abx1' ? mg1 : mg2).value = f[which + '_mgkg']; showOther(); };
+  const offs = (() => { try { return JSON.parse(localStorage.getItem('preop-sheet') || '{}'); } catch (e) { return {}; } })();
+  const cal = { dx: 0, dy: 0, w: 215, h: 282, ...offs };
+  const calIn = (k, label) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), h('input', { type: 'number', step: k.startsWith('d') ? 1 : 1, value: cal[k], class: 'short', oninput: (e) => { cal[k] = parseFloat(e.target.value) || 0; try { localStorage.setItem('preop-sheet', JSON.stringify(cal)); } catch (x) { /* storage blocked */ } } }));
+  const save = async (quiet) => {
+    if (!canEdit()) return;
+    try { await api('PUT', '/api/preop/' + encodeURIComponent(a.id), { f }); if (!quiet) toast('Pre-op instructions saved'); } catch (e) { toast(e.message, true); }
+  };
+  root.replaceChildren(h('div', { class: 'backdrop', onclick: (ev) => ev.target === ev.currentTarget && close() },
+    h('div', { class: 'modal card panel wide preop' },
+      h('div', { class: 'mhead' }, h('h2', {}, `Pre-op instructions · ${a.name}`), h('div', { class: 'btns' }, h('button', { type: 'button', class: 'ghost small', onclick: close }, 'Close'))),
+      h('div', { class: 'grid2' },
+        fld('Planned surgery', inp('surgery')), fld('Date of surgery', inp('op_date', { type: 'date' })),
+        fld('Surgery time (NPO counts back from it)', inp('op_time', { type: 'time' })), fld('Weight (kg), from Rounds', inp('wt', { inputmode: 'decimal' })),
+        fld('Professor I/c', inp('prof')), fld('Notes written by', inp('by'))),
+      h('div', { class: 'slabel' }, '1. NPO (hours before surgery)'),
+      h('div', { class: 'preoprow' }, fld('Solids', inp('npo_solid', { inputmode: 'decimal', class: 'short' })), fld('Semi-solids', inp('npo_semi', { inputmode: 'decimal', class: 'short' })),
+        fld('Breast feeds', inp('npo_bf', { inputmode: 'decimal', class: 'short' }), yes('bf_on', 'Include')), fld('Clear fluids', inp('npo_clear', { inputmode: 'decimal', class: 'short' }))),
+      h('div', { class: 'slabel' }, '2. Antibiotics (dose from weight × mg/kg)'),
+      h('div', { class: 'preoprow' }, fld('Antibiotic', sel('abx1', [['augmentin', 'Inj Augmentin'], ['cefotaxime', 'Inj Cefotaxime'], ['piptaz', 'Inj Piptaz'], ['other', 'Other…'], ['', 'None']], setDef('abx1', PREOP_ABX1)), other1), fld('mg/kg', mg1)),
+      h('div', { class: 'preoprow' }, fld('2nd antibiotic', sel('abx2', [['', 'None'], ['gentamicin', 'Inj Gentamicin'], ['amikacin', 'Inj Amikacin'], ['other', 'Other…']], setDef('abx2', PREOP_ABX2)), other2), fld('mg/kg', mg2)),
+      h('div', { class: 'preoprow' }, yes('consent', '3. Informed written consent'), yes('hpe', '4. Attach HPE form and OT notes')),
+      h('div', { class: 'preoprow' }, fld('5. Bowel preparation', sel('bowel', [['glycerine', 'Glycerine syringing (wt + wt) ml HS and C/M'], ['pcenema', 'PC enema HS & C/M'], ['washes', 'Rectal washes till clear'], ['', 'None']])),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.stomal === 'yes', onchange: (e) => { f.stomal = e.target.checked ? 'yes' : 'no'; draw(); } }), 'Distal stomal washes')),
+      fld('More instructions (one per line)', h('textarea', { rows: 3, placeholder: 'e.g. Arrange 1 unit PRBC', oninput: (e) => { f.extra = e.target.value; draw(); } }, f.extra || '')),
+      h('div', { class: 'slabel' }, 'How it will print'), preview,
+      h('div', { class: 'btns end' },
+        canEdit() ? h('button', { type: 'button', class: 'ghost', onclick: () => save() }, 'Save') : null,
+        h('button', { type: 'button', class: 'ghost', onclick: async () => { await save(true); printPreopPlain(a, f); } }, 'Print (A4)'),
+        h('button', { type: 'button', class: 'primary', onclick: async () => { await save(true); printPreopSheet(a, f, cal); } }, 'Print on Clinical Notes sheet')),
+      h('details', { class: 'preopcal' }, h('summary', { class: 'small' }, 'Line up the Clinical Notes print (kept on this device)'),
+        h('p', { class: 'small muted' }, 'First print on plain paper and hold it over a Clinical Notes sheet against the light. Move the text right or down in mm (minus for left or up). Paper size is the sheet\'s size in mm; set the same custom size in the printer.'),
+        h('div', { class: 'preoprow' }, calIn('dx', 'Move right (mm)'), calIn('dy', 'Move down (mm)'), calIn('w', 'Paper width (mm)'), calIn('h', 'Paper height (mm)'))))));
+  showOther(); draw();
+}
+function printPreopPlain(a, f) {
+  printSheet('PRE-OP INSTRUCTIONS', [
+    docGrid([['Name', a.name], ['Age / Sex', ageSex(a, S.meta.today)], ['UHID', a.ip_no], ['Date', fmtDate(f.written)], ['Professor I/c', f.prof], ['Notes written by', f.by], ['Bed', a.bed]]),
+    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: f.by, designation: S.user.name === f.by ? mySignature().designation : '' });
+}
+// Clinical Notes sheet (M.R.-3): only the values, placed in the sheet's blanks. Places measured from her photo (sheet about 215 × 282 mm).
+function printPreopSheet(a, f, cal) {
+  const at = (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + cal.dx}mm;top:${y + cal.dy}mm` }, text);
+  const sheet = h('div', { id: 'sheet-root', class: 'cnsheet', style: `width:${cal.w}mm;height:${cal.h}mm` },
+    at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(f.written)), at(172, 51, a.ip_no || ''),
+    at(27, 65, f.prof), at(155, 65.5, f.by),
+    h('div', { class: 'cnbody', style: `left:${12 + cal.dx}mm;top:${88 + cal.dy}mm;width:${cal.w - 24}mm` }, h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)));
+  document.getElementById('sheet-root')?.remove();
+  document.body.append(sheet);
+  document.body.classList.add('print-sheet');
+  const st = h('style', {}, `@page { size: ${cal.w}mm ${cal.h}mm; margin: 0; }`);
   document.head.append(st);
   window.print();
   st.remove(); document.body.classList.remove('print-sheet'); sheet.remove();

@@ -1002,3 +1002,22 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
 .sxdate { display: flex; gap: 4px; flex: 1; min-width: 180px; align-items: center; }
 .sxdate input { flex: 1; min-width: 0; }
 .sxclear { flex: none; }
+/* Pre-op instructions (v144) */
+.preop .slabel { margin-top: .8rem; }
+.preoprow { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: flex-end; }
+.preoprow .field { flex: 1; min-width: 120px; }
+.preop input.short { max-width: 7rem; }
+.preopprev { border: 1px dashed var(--line); border-radius: 8px; padding: .6rem .8rem; background: var(--card, transparent); }
+.preoptitle { font-weight: 700; margin-bottom: .4rem; }
+.preoplist { margin: 0; padding-left: 1.4rem; }
+.preoplist li { margin: .2rem 0; }
+.preopsub { padding-left: .2rem; }
+.preopcal { margin-top: .8rem; }
+@media print {
+  body.print-sheet #sheet-root.cnsheet { position: relative; padding: 0 !important; overflow: hidden; font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #000; }
+  .cnsheet .cnv { position: absolute; white-space: nowrap; font-size: 11pt; }
+  .cnsheet .cnbody { position: absolute; font-size: 11.5pt; line-height: 1.5; }
+  .cnsheet .preoptitle, .docsheet .preoptitle { font-weight: 700; margin: 0 0 6px; font-size: 12pt; }
+  #sheet-root .preoplist { padding-left: 6mm; margin: 0; }
+  #sheet-root .preoplist li { margin: 0 0 4px; }
+}
