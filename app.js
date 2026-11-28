@@ -4396,29 +4396,31 @@ function printDischargeWard(v, signed) {
 // ---------- Pre-op instructions (Nidhi, 2026-11-28) ----------
 // A tile on the Rounds card opens a form built from her template; it prints on plain A4 or onto the hospital's Clinical Notes sheet
 // (only the values, placed in the sheet's blanks; the place can be nudged and the paper size set, kept on this device).
-const PREOP_ABX1 = { augmentin: ['Inj AUGMENTIN', 30, true], cefotaxime: ['Inj CEFOTAXIME', 30, true], piptaz: ['Inj PIPTAZ', 100, true] };
-const PREOP_ABX2 = { gentamicin: ['Inj GENTAMICIN', 2.5, false], amikacin: ['Inj AMIKACIN', 5, false] };
+const PREOP_ABX1 = { augmentin: ['Inj AUGMENTIN', 30, true], cefotaxime: ['Inj CEFOTAXIME', 30, true], piptaz: ['Inj PIPTAZ', 100, true], metronidazole: ['Inj METRONIDAZOLE', 7.5, false] };
+const PREOP_ABX2 = { gentamicin: ['Inj GENTAMICIN', 2.5, false], amikacin: ['Inj AMIKACIN', 5, false], metronidazole: ['Inj METRONIDAZOLE', 7.5, false] };
+const PREOP_ABX3 = { ...PREOP_ABX1, ...PREOP_ABX2 };
 const PREOP_BOWEL = { glycerine: 'Glycerine syringing', pcenema: 'PC enema HS & C/M', washes: 'Rectal washes till clear' };
 const dmyShort = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}` : '');
 const clock = (dt) => dt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
 function preopLines(f) {
   const out = [], wt = parseFloat(f.wt) || 0;
-  const dose = (mgkg) => { const d = wt * (parseFloat(mgkg) || 0); return d ? (d >= 10 ? Math.round(d) : Math.round(d * 10) / 10) : '__'; };
+  // Doses print rounded to the nearest 10 mg (Nidhi, 2026-11-28); under 10 mg stays exact so a tiny baby isn't overdosed.
+  const dose = (mgkg) => { const d = wt * (parseFloat(mgkg) || 0); return d ? (d >= 10 ? Math.round(d / 10) * 10 : Math.round(d * 10) / 10) : '__'; };
   // 1. NPO from the surgery time: each item stops that many hours before.
   if (f.npo !== 'off') {
     const at = new Date(`${f.op_date || S.meta.today}T${f.op_time || '08:00'}:00`);
     const when = (hrs) => { const t = new Date(at.getTime() - (parseFloat(hrs) || 0) * 36e5); const day = localStamp(t).slice(0, 10); return `${clock(t)}${day !== (f.op_date || '') ? ` (${dmyShort(day)})` : ''}`; };
-    const parts = [['Solids', f.npo_solid], ['Semi-solids', f.npo_semi], ...(f.bf_on === 'no' ? [] : [['Breast feeds', f.npo_bf]]), ['Clear fluids', f.npo_clear]].filter(([, x]) => x !== '' && x != null);
-    // Only the times are printed (Nidhi, 2026-11-28): "Solids: 12:00 AM".
-    out.push(['NPO', ...parts.map(([l, x]) => `${l}: ${when(x)}`)]);
+    const parts = [['Solids', f.npo_solid], ['Semi-solids', f.npo_semi], ...(f.bf_on === 'yes' ? [['Breast milk', f.npo_bf]] : []), ['Clear fluids', f.npo_clear]].filter(([, x]) => x !== '' && x != null);
+    // One line, times only (Nidhi, 2026-11-28): "NPO: Solids 12:00 AM, Semi-solids 2:00 AM, Clear fluids 6:00 AM".
+    out.push({ npo: parts.map(([l, x]) => `${l} ${when(x)}`).join(', ') });
   }
   const abx = (key, mgkg, other, table) => {
     if (!key) return '';
     const [name, , ast] = key === 'other' ? [`Inj ${(other || '__').toUpperCase()}`, 0, false] : table[key] || ['Inj __', 0, false];
     return `${name} ${dose(mgkg)} mg IV${ast ? ' AST' : ''}, send vial to OT`;
   };
-  const a1 = abx(f.abx1, f.abx1_mgkg, f.abx1_other, PREOP_ABX1), a2 = abx(f.abx2, f.abx2_mgkg, f.abx2_other, PREOP_ABX2);
-  if (a1 || a2) out.push(['Antibiotics', ...[a1, a2].filter(Boolean)]);
+  const a1 = abx(f.abx1, f.abx1_mgkg, f.abx1_other, PREOP_ABX1), a2 = abx(f.abx2, f.abx2_mgkg, f.abx2_other, PREOP_ABX2), a3 = abx(f.abx3, f.abx3_mgkg, f.abx3_other, PREOP_ABX3);
+  if (a1 || a2 || a3) out.push(['Antibiotics', ...[a1, a2, a3].filter(Boolean)]);
   if (f.consent !== 'no') out.push('Informed written consent');
   if (f.hpe !== 'no') out.push('Attach HPE form and OT notes');
   if (f.bowel === 'glycerine') out.push(`Glycerine syringing (${wt || '__'} + ${wt || '__'}) ml HS and C/M`);
@@ -4429,9 +4431,11 @@ function preopLines(f) {
 }
 const preopTitle = (f) => `Pre Op Instructions for ${f.surgery || '__'} on ${dmyShort(f.op_date) || '__'}`;
 function preopList(f) {
-  return h('ol', { class: 'preoplist' }, preopLines(f).map((x) => Array.isArray(x)
-    ? h('li', {}, h('b', {}, x[0]), h('div', { class: 'preopsub' }, x.slice(1).map((y) => h('div', {}, y))))
-    : h('li', {}, x)));
+  return h('ol', { class: 'preoplist' }, preopLines(f).map((x) => x && x.npo != null
+    ? h('li', { class: 'preopnpo' }, h('b', {}, 'NPO'), x.npo ? ': ' + x.npo : '')
+    : Array.isArray(x)
+      ? h('li', {}, h('b', {}, x[0]), h('div', { class: 'preopsub' }, x.slice(1).map((y) => h('div', {}, y))))
+      : h('li', {}, x)));
 }
 async function preopPopup(a) {
   let r;
@@ -4440,7 +4444,7 @@ async function preopPopup(a) {
   const wt0 = icu ? (a.current_weight ? String(Math.round(parseFloat(a.current_weight)) / 1000) : '') : (a.weight || '');
   const f = {
     surgery: nx.surgery || a.planned_surgery || '', op_date: nx.date && nx.date >= S.meta.today ? nx.date : addDays(S.meta.today, 1), op_time: '08:00',
-    npo_solid: 8, npo_semi: 6, npo_bf: 4, bf_on: 'yes', npo_clear: 2, abx1: 'augmentin', abx1_mgkg: 30, abx1_other: '', abx2: '', abx2_mgkg: '', abx2_other: '',
+    npo_solid: 8, npo_semi: 6, npo_bf: 4, bf_on: 'no', npo_clear: 2, abx1: 'augmentin', abx1_mgkg: 30, abx1_other: '', abx2: '', abx2_mgkg: '', abx2_other: '', abx3: '', abx3_mgkg: '', abx3_other: '',
     consent: 'yes', hpe: 'yes', bowel: 'glycerine', stomal: 'no', extra: '', wt: wt0,
     prof: fullNames(nx.consultant || a.unit) || a.unit || '', by: S.user.name, written: S.meta.today,
     ...(r.saved ? r.saved.f : {}),
@@ -4454,11 +4458,16 @@ async function preopPopup(a) {
   const inp = (k, attrs = {}) => h('input', { value: f[k] ?? '', ...attrs, oninput: (e) => { f[k] = e.target.value; draw(); } });
   const sel = (k, opts, onch) => h('select', { onchange: (e) => { f[k] = e.target.value; if (onch) onch(e.target.value); draw(); } }, opts.map(([v, l]) => h('option', { value: v, selected: String(f[k] ?? '') === v }, l)));
   const fld = (label, ...kids) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), ...kids);
-  const yes = (k, label) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f[k] !== 'no', onchange: (e) => { f[k] = e.target.checked ? 'yes' : 'no'; draw(); } }), label);
-  const mg1 = inp('abx1_mgkg', { inputmode: 'decimal', class: 'short' }), mg2 = inp('abx2_mgkg', { inputmode: 'decimal', class: 'short' });
-  const other1 = inp('abx1_other', { placeholder: 'Drug name' }), other2 = inp('abx2_other', { placeholder: 'Drug name' });
-  const showOther = () => { other1.hidden = f.abx1 !== 'other'; other2.hidden = f.abx2 !== 'other'; };
-  const setDef = (which, table) => (v) => { const d = table[v]; f[which + '_mgkg'] = d ? d[1] : ''; (which === 'abx1' ? mg1 : mg2).value = f[which + '_mgkg']; showOther(); };
+  const yes = (k, label, offByDefault) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: offByDefault ? f[k] === 'yes' : f[k] !== 'no', onchange: (e) => { f[k] = e.target.checked ? 'yes' : 'no'; draw(); } }), label);
+  const mg = {}, other = {};
+  for (const n of [1, 2, 3]) { mg[n] = inp(`abx${n}_mgkg`, { inputmode: 'decimal', class: 'short' }); other[n] = inp(`abx${n}_other`, { placeholder: 'Drug name' }); }
+  const showOther = () => { for (const n of [1, 2, 3]) other[n].hidden = f[`abx${n}`] !== 'other'; };
+  const setDef = (n, table) => (v) => { const d = table[v]; f[`abx${n}_mgkg`] = d ? d[1] : ''; mg[n].value = f[`abx${n}_mgkg`]; showOther(); };
+  const abxBox = (n, label, opts, table) => h('div', { class: 'preopabx' }, fld(label, sel(`abx${n}`, opts, setDef(n, table)), other[n]), fld('mg/kg', mg[n]));
+  const metro = ['metronidazole', 'Inj Metronidazole'];
+  const abx3box = abxBox(3, '3rd antibiotic', [['', 'None'], ['augmentin', 'Inj Augmentin'], ['cefotaxime', 'Inj Cefotaxime'], ['piptaz', 'Inj Piptaz'], ['gentamicin', 'Inj Gentamicin'], ['amikacin', 'Inj Amikacin'], metro, ['other', 'Other…']], PREOP_ABX3);
+  const add3 = h('button', { type: 'button', class: 'ghost small', onclick: () => { abx3box.hidden = false; add3.hidden = true; } }, '+ Add 3rd antibiotic');
+  abx3box.hidden = !f.abx3; add3.hidden = !!f.abx3;
   const offs = (() => { try { return JSON.parse(localStorage.getItem('preop-sheet') || '{}'); } catch (e) { return {}; } })();
   const cal = { dx: 0, dy: 0, w: 215, h: 282, ...offs };
   const calIn = (k, label) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), h('input', { type: 'number', step: k.startsWith('d') ? 1 : 1, value: cal[k], class: 'short', oninput: (e) => { cal[k] = parseFloat(e.target.value) || 0; try { localStorage.setItem('preop-sheet', JSON.stringify(cal)); } catch (x) { /* storage blocked */ } } }));
@@ -4471,18 +4480,20 @@ async function preopPopup(a) {
       h('div', { class: 'mhead' }, h('h2', {}, `Pre-op instructions · ${a.name}`), h('div', { class: 'btns' }, h('button', { type: 'button', class: 'ghost small', onclick: close }, 'Close'))),
       h('div', { class: 'grid2' },
         fld('Planned surgery', inp('surgery')), fld('Date of surgery', inp('op_date', { type: 'date' })),
-        fld('Surgery time (NPO counts back from it)', inp('op_time', { type: 'time' })), fld('Weight (kg), from Rounds', inp('wt', { inputmode: 'decimal' })),
-        fld('Professor I/c', inp('prof')), fld('Notes written by', inp('by'))),
-      h('div', { class: 'slabel' }, '1. NPO (hours before surgery)'),
-      h('div', { class: 'preoprow' }, fld('Solids', inp('npo_solid', { inputmode: 'decimal', class: 'short' })), fld('Semi-solids', inp('npo_semi', { inputmode: 'decimal', class: 'short' })),
-        fld('Breast feeds', inp('npo_bf', { inputmode: 'decimal', class: 'short' }), yes('bf_on', 'Include')), fld('Clear fluids', inp('npo_clear', { inputmode: 'decimal', class: 'short' }))),
-      h('div', { class: 'slabel' }, '2. Antibiotics (dose from weight × mg/kg)'),
-      h('div', { class: 'preoprow' }, fld('Antibiotic', sel('abx1', [['augmentin', 'Inj Augmentin'], ['cefotaxime', 'Inj Cefotaxime'], ['piptaz', 'Inj Piptaz'], ['other', 'Other…'], ['', 'None']], setDef('abx1', PREOP_ABX1)), other1), fld('mg/kg', mg1)),
-      h('div', { class: 'preoprow' }, fld('2nd antibiotic', sel('abx2', [['', 'None'], ['gentamicin', 'Inj Gentamicin'], ['amikacin', 'Inj Amikacin'], ['other', 'Other…']], setDef('abx2', PREOP_ABX2)), other2), fld('mg/kg', mg2)),
+        fld('Weight (kg), from Rounds', inp('wt', { inputmode: 'decimal' })), fld('Professor I/c', inp('prof')), fld('Notes written by', inp('by'))),
+      // NPO: only the surgery time; solids 8 h, semi-solids 6 h, breast milk 4 h, clear fluids 2 h are fixed (Nidhi, 2026-11-28).
+      h('div', { class: 'preoprow preopnporow' }, h('span', { class: 'slabel' }, '1. NPO'), fld('Surgery time', inp('op_time', { type: 'time' })), yes('bf_on', 'Include breast milk', true)),
+      h('div', { class: 'slabel' }, '2. Antibiotics (dose from weight × mg/kg, printed to the nearest 10 mg)'),
+      h('div', { class: 'preopabxrow' },
+        abxBox(1, 'Antibiotic', [['augmentin', 'Inj Augmentin'], ['cefotaxime', 'Inj Cefotaxime'], ['piptaz', 'Inj Piptaz'], metro, ['other', 'Other…'], ['', 'None']], PREOP_ABX1),
+        abxBox(2, '2nd antibiotic', [['', 'None'], ['gentamicin', 'Inj Gentamicin'], ['amikacin', 'Inj Amikacin'], metro, ['other', 'Other…']], PREOP_ABX2),
+        abx3box),
+      h('div', { class: 'preoprow' }, add3),
       h('div', { class: 'preoprow' }, yes('consent', '3. Informed written consent'), yes('hpe', '4. Attach HPE form and OT notes')),
       h('div', { class: 'preoprow' }, fld('5. Bowel preparation', sel('bowel', [['glycerine', 'Glycerine syringing (wt + wt) ml HS and C/M'], ['pcenema', 'PC enema HS & C/M'], ['washes', 'Rectal washes till clear'], ['', 'None']])),
-        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.stomal === 'yes', onchange: (e) => { f.stomal = e.target.checked ? 'yes' : 'no'; draw(); } }), 'Distal stomal washes')),
-      fld('More instructions (one per line)', h('textarea', { rows: 3, placeholder: 'e.g. Arrange 1 unit PRBC', oninput: (e) => { f.extra = e.target.value; draw(); } }, f.extra || '')),
+        ),
+      h('div', { class: 'preoprow' }, yes('stomal', '6. Distal stomal washes', true)),
+      fld('7, 8 … More instructions (one per line)', h('textarea', { rows: 3, placeholder: 'e.g. Arrange 1 unit PRBC', oninput: (e) => { f.extra = e.target.value; draw(); } }, f.extra || '')),
       h('div', { class: 'slabel' }, 'How it will print'), preview,
       h('div', { class: 'btns end' },
         canEdit() ? h('button', { type: 'button', class: 'ghost', onclick: () => save() }, 'Save') : null,

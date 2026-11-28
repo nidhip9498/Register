@@ -1013,6 +1013,13 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
 .preoplist li { margin: .2rem 0; }
 .preopsub { padding-left: .2rem; }
 .preopcal { margin-top: .8rem; }
+.preopabxrow { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.preopabx { flex: 1; min-width: 200px; display: flex; gap: .5rem; align-items: flex-end; }
+.preopabx .field:first-child { flex: 1; }
+.preopabx[hidden] { display: none; }
+.preopnporow .slabel { margin: 0 .5rem .6rem 0; font-weight: 700; }
+.preopnporow .field { flex: 0 0 11rem; min-width: 0; }
+.preoplist li.preopnpo, .preoplist li.preopnpo::marker { font-weight: 700; }
 @media print {
   body.print-sheet #sheet-root.cnsheet { position: relative; padding: 0 !important; overflow: hidden; font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #000; }
   .cnsheet .cnv { position: absolute; white-space: nowrap; font-size: 11pt; }
