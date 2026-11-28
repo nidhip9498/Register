@@ -1070,3 +1070,9 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
   #sheet-root .wuitem { break-inside: avoid; }
   #sheet-root .wuhead { break-after: avoid; }
 }
+/* v153: AIIMS heading (Hindi + English) on pre-op and work-up A4 prints */
+@media print {
+  #sheet-root.preopa4 .ophi, #sheet-root.preopa4 .open { font-weight: 700; text-align: center; font-size: 17.6px; line-height: 1.35; }
+  #sheet-root.preopa4 .ophi { font-family: 'Noto Sans Devanagari', 'Nirmala UI', Mangal, sans-serif; }
+  #sheet-root.preopa4 .opdept { margin-top: 2px; }
+}

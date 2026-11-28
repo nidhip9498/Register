@@ -3256,7 +3256,7 @@ function spo2Text(v) {
 const HOSPITAL_HEAD = (title) => h('div', { class: 'ophead' },
   h('div', { class: 'ophi' }, 'अखिल भारतीय आयुर्विज्ञान संस्थान, नई दिल्ली - 110029'),
   h('div', { class: 'open' }, 'ALL INDIA INSTITUTE OF MEDICAL SCIENCES, NEW DELHI - 110029'),
-  h('div', { class: 'opdept' }, 'DEPARTMENT OF PAEDIATRIC SURGERY', h('br'), title));
+  h('div', { class: 'opdept' }, 'DEPARTMENT OF PAEDIATRIC SURGERY', title ? [h('br'), title] : ''));
 const signBlock = (signed) => h('div', { class: 'opsign' }, h('div', {}, signed && signed.name ? [h('b', {}, signed.name), h('br'), signed.designation || '', h('br'), 'Department of Paediatric Surgery'] : 'Signature'));
 const mySignature = () => ({ name: S.user.name, designation: { admin: 'Senior Resident', sr: 'Senior Resident', jr: 'Junior Resident', consultant: 'Consultant' }[S.user.role] || '' });
 function printSheet(title, parts, signed, noHospital, cls) {
@@ -4545,7 +4545,7 @@ function printPreopPlain(a, f) {
       [['Professor I/c', f.prof], ['Date', fmtDate(f.written)], ['Bed', a.bed]],
       [['Notes written by', drName(f.by)]],
     ].map((row) => h('tr', {}, row.map(([l, x]) => h('td', { colspan: row.length === 1 ? 3 : null }, [h('b', {}, l + ': '), x || ''])))))),
-    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: drName(f.by), designation: S.user.name === f.by ? mySignature().designation : '' }, true, 'preopa4');
+    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: drName(f.by), designation: S.user.name === f.by ? mySignature().designation : '' }, false, 'preopa4');
 }
 // Clinical Notes sheet (M.R.-3): only the values, placed in the sheet's blanks. Places measured from her photo (sheet about 215 × 282 mm).
 function printPreopSheet(a, f, cal) {
@@ -4574,6 +4574,8 @@ Auscultation: Bowel sounds heard normally.`;
 const WORKUP_TEMPLATES = [
   { id: 'general', group: 'General', name: 'General', sections: [
     { title: 'History', items: [
+      ['informant', 'Informant', 'Mother', 'line'],
+      ['reliability', 'Reliability', 'Reliable', 'line'],
       ['cc', 'Chief Complaints', ''],
       ['hopi', 'History of Present Illness', ''],
       ['past', 'Past History', 'No H/o previous surgery or hospitalisation.'],
@@ -4676,7 +4678,7 @@ async function workupPopup(a) {
             h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'BP (mmHg)'), short('bp', 'e.g. 96/60')),
             h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Temperature (°F)'), short('temp'))));
         } else {
-          const rows = k === 'pa' ? 5 : ['hopi', 'h2t', 'local'].includes(k) ? 4 : 2;
+          const rows = k === 'pa' ? 5 : ['hopi', 'h2t', 'local'].includes(k) ? 4 : flag === 'line' ? 1 : 2;
           parts.push(solo ? area(k, 3) : h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), area(k, rows)));
         }
       }
@@ -4700,13 +4702,14 @@ async function workupPopup(a) {
 }
 function printWorkupPlain(a, f, meta) {
   const t = wuTemplate(f.tpl);
-  printSheet('WORK UP', [
+  // AIIMS heading in Hindi and English, no title (Nidhi, 2026-11-28).
+  printSheet('', [
     h('table', { class: 'preopgrid' }, h('tbody', {}, [
       [['Name', a.name], ['Age / Sex', ageSex(a, S.meta.today)], ['UHID', a.ip_no]],
       [['Professor I/c', meta.prof], ['Date', fmtDate(meta.written)], ['Bed', a.bed]],
       [['Written by', drName(meta.by)]],
     ].map((row) => h('tr', {}, row.map(([l, x]) => h('td', { colspan: row.length === 1 ? 3 : null }, [h('b', {}, l + ': '), x || ''])))))),
-    ...workupBody(t, f, a)], { name: drName(meta.by), designation: S.user.name === meta.by ? mySignature().designation : '' }, true, 'preopa4 wuprint');
+    ...workupBody(t, f, a)], { name: drName(meta.by), designation: S.user.name === meta.by ? mySignature().designation : '' }, false, 'preopa4 wuprint');
 }
 // Clinical Notes sheets: the patient's details sit in each sheet's blanks (a table head repeats on every page), the work-up flows below.
 function printWorkupSheet(a, f, meta) {
