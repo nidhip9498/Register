@@ -1,9 +1,9 @@
 // Keeps the app's own files on the device so it opens with no signal.
 // Patient data is not stored here; it lives in the app's local database.
-const VERSION = 'ward-register-v153';
+const VERSION = 'ward-register-v154';
 // The photo reader (about 7 MB) has its own store that survives app updates; it is fetched only the first time a photo is read.
 const OCR = 'ocr-1';
-const FILES = ['./', 'index.html', 'app.js', 'store.js', 'sync.js', 'style.css', 'icon.svg', 'apple-touch-icon.png', 'manifest.webmanifest'];
+const FILES = ['./', 'index.html', 'app.js', 'store.js', 'growth.js', 'sync.js', 'style.css', 'icon.svg', 'apple-touch-icon.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

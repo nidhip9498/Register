@@ -96,6 +96,26 @@ function ageText(a, date) {
   if (a.dob && (!a.admit_date || a.dob <= a.admit_date)) return ageYMD(a.dob, date);
   return a.age || '';
 }
+// Age in months: from the date of birth, else from the age typed at admission ("3y 2m", "10 mons 21 days") plus the days since.
+function ageMonths(a, date) {
+  date = date || S.meta.today;
+  const md = (from, to) => (new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / (30.4375 * 864e5);
+  if (a.dob && (!a.admit_date || a.dob <= a.admit_date)) return Math.max(0, md(a.dob, date));
+  const txt = String(a.age || '').toLowerCase();
+  let m = 0, hit = false;
+  for (const [re, mul] of [[/(\d+(?:\.\d+)?)\s*(?:y|yr|yrs|year|years)\b/, 12], [/(\d+(?:\.\d+)?)\s*(?:m|mo|mon|mons|month|months)\b/, 1], [/(\d+(?:\.\d+)?)\s*(?:w|wk|wks|week|weeks)\b/, 12 / 52.18], [/(\d+(?:\.\d+)?)\s*(?:d|day|days)\b/, 1 / 30.4375]]) {
+    const x = re.exec(txt); if (x) { m += parseFloat(x[1]) * mul; hit = true; }
+  }
+  if (!hit && /^\s*\d+(\.\d+)?\s*$/.test(txt)) { m = parseFloat(txt) * 12; hit = true; }
+  if (!hit) return null;
+  if (a.admit_date && date > a.admit_date) m += md(a.admit_date, date);
+  return m;
+}
+// Rounds: the PALS low limit and the 95th centile BP for age, sex and height (50th height centile until a height is entered).
+function bpLine(a, date) {
+  const mo = ageMonths(a, date), hc = a.height ? growthCentile('hfa', a.sex, mo, a.height) : null, r = bpRef(a.sex, mo, hc ? hc.pct : null);
+  return r ? `BP low <${r.low} · 95th ${r.s95}/${r.d95}` : '';
+}
 const ageSex = (a, date) => [ageText(a, date), a.sex].filter(Boolean).join(' / ');
 // Fever = Yes opens two more boxes: highest temperature and the number of spikes (Nidhi, 2026-11-06).
 const FEVER_SUB = [['temp', 'Temp', '°F'], ['spikes', 'No. of spikes', '']];
@@ -1241,7 +1261,7 @@ function patientCard(a, date, refresh) {
             h('button', { type: 'button', class: 'icutile slim', onclick: () => preopPopup(a) }, 'Pre-op instructions'))),
         h('div', { class: 'muted small' }, [a.ip_no && `UHID ${a.ip_no}`, dayNo(a, date) && `Day ${dayNo(a, date)} of admission`,
           icu && a.birth_weight && `BW ${a.birth_weight} g`, icu && a.gestation && `GA ${a.gestation} wk`, icu && a.current_weight && `Wt ${a.current_weight} g`,
-          !icu && a.weight && `Wt ${a.weight} kg`].filter(Boolean).join(' · ')),
+          !icu && a.weight && `Wt ${a.weight} kg`, bpLine(a, date)].filter(Boolean).join(' · ')),
         a.diagnosis && h('div', { class: 'rdx' }, h('span', {}, 'Diagnosis'), a.diagnosis),
         h('div', { class: 'procwork' + (icu ? ' icu' : '') }, procedureBox(a, surgeries, () => refresh(id)), icu ? '' : workBox(a)),
         icu ? icuTiles(a, () => refresh(id)) : ''),
@@ -4591,6 +4611,7 @@ const WORKUP_TEMPLATES = [
       ['gc', 'General condition', 'Conscious, alert, active and playful.'],
       ['neg', 'Pallor, Icterus, Cyanosis, Clubbing, Lymphadenopathy, Edema'],
       ['vitals', 'Vitals'],
+      ['anthro', 'Anthropometry'],
       ['h2t', 'Head to Toe Examination', ''],
     ] },
     { title: 'Systemic Examination', items: [
@@ -4612,7 +4633,18 @@ function workupFill(t, a) {
   for (const [k] of WU_NEG) f['neg_' + k] = 'no';
   f.dx = a.diagnosis || '';
   f.plan = a.planned_surgery || '';
+  return wuPatient(f, a);
+}
+// The patient's own numbers: weight from Rounds (ICU grams to kg), height from the patient.
+function wuPatient(f, a) {
+  const icu = isIcu(a.bed);
+  f.weight = icu ? (a.current_weight ? String(Math.round(parseFloat(a.current_weight)) / 1000) : '') : (a.weight || '');
+  f.height = a.height || '';
   return f;
+}
+function anthroText(f, a) {
+  const mo = ageMonths(a, S.meta.today), c = (k, v) => centileText(growthCentile(k, a.sex, mo, v));
+  return [f.weight && `Weight ${f.weight} kg${c('wfa', f.weight) ? ` (${c('wfa', f.weight)})` : ''}`, f.height && `Height ${f.height} cm${c('hfa', f.height) ? ` (${c('hfa', f.height)})` : ''}`].filter(Boolean).join(', ');
 }
 // The printed body: section headings, then "Label: text" (several lines kept).
 function workupBody(t, f, a) {
@@ -4629,6 +4661,7 @@ function workupBody(t, f, a) {
         continue;
       }
       if (k === 'vitals') text = [f.pulse && `Pulse ${f.pulse}/min`, f.bp && `BP ${f.bp} mmHg`, f.temp && `Temperature ${f.temp} °F`].filter(Boolean).join(', ');
+      if (k === 'anthro') text = anthroText(f, a);
       if (!text) continue;
       rows.push(flag === 'solo' ? h('div', { class: 'wuitem wutext' }, text) : h('div', { class: 'wuitem' }, h('b', {}, label + ': '), h('span', { class: 'wutext' }, text)));
     }
@@ -4647,16 +4680,42 @@ async function workupPopup(a) {
     if (!canEdit() || !f) return;
     try { await api('PUT', '/api/workup/' + encodeURIComponent(a.id), { f: { ...f, ...meta } }); if (!quiet) toast('Work up saved'); } catch (e) { toast(e.message, true); }
   };
-  const groups = [...new Set(WORKUP_TEMPLATES.map((t) => t.group))];
+  // Start from: a template (built-in or saved by someone) or a previous patient's work-up, found with a search bar.
+  const PATIENT_KEYS = ['weight', 'height', 'pulse', 'bp', 'temp', 'prof', 'by', 'written'];
+  const startFrom = (src) => {
+    if (f && !confirm('Start again from this? What is typed now will be replaced.')) return;
+    const base = { ...src };
+    for (const k of PATIENT_KEYS) delete base[k];
+    if (!wuTemplate(base.tpl)) base.tpl = 'general';
+    // This patient's own diagnosis and planned surgery, when known, replace the copied ones.
+    if (a.diagnosis) base.dx = a.diagnosis;
+    if (a.planned_surgery) base.plan = a.planned_surgery;
+    f = wuPatient(base, a); drawForm();
+  };
   const chooser = () => {
-    const pick = h('select', {}, h('option', { value: '' }, 'Choose a template…'),
-      groups.map((g) => h('optgroup', { label: g }, WORKUP_TEMPLATES.filter((t) => t.group === g).map((t) => h('option', { value: t.id }, t.name)))));
-    return h('div', { class: 'wuchoose' }, h('div', { class: 'preophd' }, 'Choose template'), pick,
-      h('button', { type: 'button', class: 'primary', onclick: () => {
-        const t = wuTemplate(pick.value); if (!t) return toast('Pick a template first', true);
-        if (f && !confirm('Start again from this template? What is typed now will be replaced.')) return;
-        f = workupFill(t, a); drawForm();
-      } }, 'Use template'));
+    const list = h('div', { class: 'wulist' }), q = h('input', { type: 'search', placeholder: 'Search…', autocomplete: 'off' });
+    const mode = h('select', {}, h('option', { value: 'tpl' }, 'Choose a template'), h('option', { value: 'prev' }, "Use previous patient's work up"));
+    let saved = null, prev = null;
+    const row = (title, sub, onUse, onDel) => h('div', { class: 'wurow' }, h('button', { type: 'button', class: 'ghost wuuse', onclick: onUse }, h('span', {}, title), sub ? h('span', { class: 'wuby' }, sub) : ''),
+      onDel ? h('button', { type: 'button', class: 'ghost small', title: 'Delete template', onclick: onDel }, '✕') : '');
+    const has = (txt) => !q.value.trim() || txt.toLowerCase().includes(q.value.trim().toLowerCase());
+    const show = async () => {
+      if (mode.value === 'tpl') {
+        if (!saved) { try { saved = await api('GET', '/api/wutemplates'); } catch (e) { saved = []; } }
+        const rows = [
+          ...WORKUP_TEMPLATES.filter((t) => has(t.group + ' ' + t.name)).map((t) => row(t.group === t.name ? t.name : `${t.group} · ${t.name}`, 'built in', () => startFrom(workupFill(t, a)))),
+          ...saved.filter((t) => has(t.name + ' ' + t.by_name)).map((t) => row(t.name, `created by ${drName(t.by_name)}`, () => startFrom(t.f),
+            (t.by === S.user.id || S.user.role === 'admin') ? async () => { if (!confirm(`Delete the template "${t.name}"?`)) return; try { await api('DELETE', '/api/wutemplates/' + encodeURIComponent(t.id)); saved = null; show(); } catch (e) { toast(e.message, true); } } : null))];
+        list.replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted small' }, 'No template matches.')]));
+      } else {
+        if (!prev) { try { prev = (await api('GET', '/api/workups')).filter((w) => w.admission_id !== a.id); } catch (e) { prev = []; } }
+        const rows = prev.filter((w) => has([w.name, w.ip_no, w.diagnosis].join(' '))).slice(0, 30)
+          .map((w) => row(`${w.name}${w.diagnosis ? ' · ' + w.diagnosis : ''}`, [w.ip_no && 'UHID ' + w.ip_no, w.at && fmtDate(w.at.slice(0, 10)), w.by_name && 'by ' + drName(w.by_name)].filter(Boolean).join(' · '), () => startFrom(w.f)));
+        list.replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted small' }, prev.length ? 'No work up matches.' : 'No other work ups saved yet.')]));
+      }
+    };
+    mode.onchange = () => { q.value = ''; show(); }; q.oninput = show; show();
+    return h('div', { class: 'wuchoose' }, h('div', { class: 'preophd' }, 'Start the work up from'), mode, q, list);
   };
   const drawForm = () => {
     const t = f && wuTemplate(f.tpl);
@@ -4677,6 +4736,13 @@ async function workupPopup(a) {
           parts.push(h('div', { class: 'preoprow' }, h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Pulse (/min)'), short('pulse')),
             h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'BP (mmHg)'), short('bp', 'e.g. 96/60')),
             h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Temperature (°F)'), short('temp'))));
+        } else if (k === 'anthro') {
+          const out = h('div', { class: 'small wucent' });
+          const show = () => { out.textContent = anthroText(f, a) ? 'WHO: ' + anthroText(f, a) : ''; };
+          const num = (key, ph) => h('input', { value: f[key] || '', placeholder: ph, inputmode: 'decimal', class: 'short', oninput: (e) => { f[key] = e.target.value; show(); } });
+          parts.push(h('div', { class: 'preoprow' }, h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Weight (kg)'), num('weight')),
+            h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Height / length (cm)'), num('height'))), out);
+          show();
         } else {
           const rows = k === 'pa' ? 5 : ['hopi', 'h2t', 'local'].includes(k) ? 4 : flag === 'line' ? 1 : 2;
           parts.push(solo ? area(k, 3) : h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), area(k, rows)));
@@ -4689,6 +4755,12 @@ async function workupPopup(a) {
       ...parts,
       h('div', { class: 'btns end' },
         canEdit() ? h('button', { type: 'button', class: 'ghost', onclick: () => save() }, 'Save') : null,
+        canEdit() ? h('button', { type: 'button', class: 'ghost', onclick: async () => {
+          const name = (prompt('Name this template (e.g. Lump abdomen - Wilms):') || '').trim();
+          if (!name) return;
+          const tf = { ...f }; for (const k of PATIENT_KEYS) delete tf[k];
+          try { await api('POST', '/api/wutemplates', { name, f: tf }); toast(`Saved as template "${name}"`); } catch (e) { toast(e.message, true); }
+        } }, 'Save as template') : null,
         h('button', { type: 'button', class: 'ghost', onclick: async () => { await save(true); printWorkupPlain(a, f, meta); } }, 'Print (A4)'),
         h('button', { type: 'button', class: 'primary', onclick: async () => { await save(true); printWorkupSheet(a, f, meta); } }, 'Print on Clinical Notes sheet')));
   };

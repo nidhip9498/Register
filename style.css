@@ -1076,3 +1076,9 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
   #sheet-root.preopa4 .ophi { font-family: 'Noto Sans Devanagari', 'Nirmala UI', Mangal, sans-serif; }
   #sheet-root.preopa4 .opdept { margin-top: 2px; }
 }
+/* v154 work-up chooser, saved templates, centiles */
+.workup .wulist { display: flex; flex-direction: column; gap: .35rem; max-height: 50vh; overflow: auto; }
+.workup .wurow { display: flex; gap: .3rem; }
+.workup .wuuse { flex: 1; display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: .5rem .7rem; }
+.workup .wuby { font-size: .7rem; color: var(--muted); }
+.workup .wucent { color: var(--accent, #1f6f78); font-weight: 600; margin: .2rem 0; }

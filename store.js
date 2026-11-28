@@ -291,6 +291,7 @@ const Store = (() => {
       ot_overs: str(body.ot_overs, 3000), // "OT Overs": things to do after the operation (rectal pack out on POD 2, stent out on POD 10…)
       dob: isDate(body.dob) ? body.dob : null, birth_weight: str(body.birth_weight, 20), gestation: str(body.gestation, 20),
       current_weight: str(body.current_weight, 20), weight_date: isDate(body.weight_date) ? body.weight_date : null, weight: str(body.weight, 20),
+      height: str(body.height, 20), // cm, from the work-up (centiles, BP limits in Rounds)
       clinical: cleanFields(body.clinical, 3000), // ICU Rounds "Clinical Details": history and examination
     };
     if (!f.name) throw new HttpError(400, 'Patient name or initials are required');
@@ -490,7 +491,7 @@ const Store = (() => {
     for (const e of all('otentry').filter((x) => x.admission_id === other.id)) put(e.id, 'otentry', { ...strip(e), admission_id: keep.id });
     // Details: fill what the kept entry is missing; short notes from both are kept.
     const next = { ...strip(keep) };
-    for (const k of ['ip_no', 'age', 'sex', 'diagnosis', 'procedure_done', 'unit', 'dob', 'birth_weight', 'gestation', 'current_weight', 'weight']) if (!next[k] && other[k]) next[k] = other[k];
+    for (const k of ['ip_no', 'age', 'sex', 'diagnosis', 'procedure_done', 'unit', 'dob', 'birth_weight', 'gestation', 'current_weight', 'weight', 'height']) if (!next[k] && other[k]) next[k] = other[k];
     if (other.admit_date && (!next.admit_date || other.admit_date < next.admit_date)) next.admit_date = other.admit_date;
     const sds = [...new Set([keep.surgery_date, keep.surgery_date2, keep.surgery_date3, other.surgery_date, other.surgery_date2, other.surgery_date3].filter(Boolean))].sort().slice(0, 3);
     [next.surgery_date, next.surgery_date2, next.surgery_date3] = [sds[0] || null, sds[1] || null, sds[2] || null];
@@ -829,7 +830,32 @@ const Store = (() => {
   });
   route('PUT', '/api/workup/:id', EDITORS, ({ body, params: p }) => {
     const a = getAdmission(p.id), id = 'workup:' + a.id.replace(/^[a-z]+:/, '');
-    put(id, 'workup', { admission_id: a.id, f: cleanFields(body.f, 8000), by: currentUser.id, at: stamp() });
+    const f = cleanFields(body.f, 8000);
+    put(id, 'workup', { admission_id: a.id, f, by: currentUser.id, at: stamp() });
+    // Height (and a first weight) also go on the patient, so Rounds can show the BP limits.
+    const up = {};
+    if (f.height && f.height !== a.height) up.height = str(f.height, 20);
+    if (f.weight && !a.weight && !/^6C\//.test(a.bed || '')) up.weight = str(f.weight, 20);
+    if (Object.keys(up).length) put(a.id, 'admission', { ...strip(a), ...up, updated_at: stamp() });
+    return { ok: true };
+  });
+  // Every saved work-up, newest first, to start a new patient's work-up from (search by name, UHID, diagnosis).
+  route('GET', '/api/workups', ANY, () => all('workup').map((w) => { const a = get(w.admission_id); return a ? { id: w.id, admission_id: a.id, name: a.name, ip_no: a.ip_no || '', diagnosis: a.diagnosis || '', at: w.at, by_name: userName(w.by), f: w.f } : null; })
+    .filter(Boolean).sort((x, y) => (x.at < y.at ? 1 : -1)));
+  // Work-up templates saved by users, with who made them.
+  route('GET', '/api/wutemplates', ANY, () => all('wutpl').map((t) => ({ id: t.id, name: t.name, f: t.f, by: t.by, by_name: userName(t.by), at: t.at })).sort((x, y) => x.name.localeCompare(y.name)));
+  route('POST', '/api/wutemplates', EDITORS, ({ body }) => {
+    const name = str(body.name, 80).trim();
+    if (!name) throw new HttpError(400, 'Give the template a name');
+    const id = 'wutpl:' + uuid();
+    put(id, 'wutpl', { name, f: cleanFields(body.f, 8000), by: currentUser.id, at: stamp() });
+    return { id };
+  });
+  route('DELETE', '/api/wutemplates/:id', EDITORS, ({ params: p }) => {
+    const t = get(p.id);
+    if (!t || !p.id.startsWith('wutpl:')) throw new HttpError(404, 'Template not found');
+    if (t.by !== currentUser.id && currentUser.role !== 'admin') throw new HttpError(403, 'Only the person who made this template can delete it');
+    put(p.id, 'wutpl', null);
     return { ok: true };
   });
   route('GET', '/api/otnotes/:id', ANY, ({ params: p }) => all('otnote').filter((n) => n.admission_id === p.id)
