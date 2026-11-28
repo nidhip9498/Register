@@ -4495,15 +4495,20 @@ async function preopPopup(a) {
 }
 function printPreopPlain(a, f) {
   printSheet('PRE-OP INSTRUCTIONS', [
-    docGrid([['Name', a.name], ['Age / Sex', ageSex(a, S.meta.today)], ['UHID', a.ip_no], ['Date', fmtDate(f.written)], ['Professor I/c', f.prof], ['Notes written by', f.by], ['Bed', a.bed]]),
-    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: f.by, designation: S.user.name === f.by ? mySignature().designation : '' }, true, 'preopa4');
+    // Three across the page, label and value together in each cell, so nothing overlaps (Nidhi, 2026-11-28).
+    h('table', { class: 'preopgrid' }, h('tbody', {}, [
+      [['Name', a.name], ['Age / Sex', ageSex(a, S.meta.today)], ['UHID', a.ip_no]],
+      [['Professor I/c', f.prof], ['Date', fmtDate(f.written)], ['Bed', a.bed]],
+      [['Notes written by', drName(f.by)]],
+    ].map((row) => h('tr', {}, row.map(([l, x]) => h('td', { colspan: row.length === 1 ? 3 : null }, [h('b', {}, l + ': '), x || ''])))))),
+    h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: drName(f.by), designation: S.user.name === f.by ? mySignature().designation : '' }, true, 'preopa4');
 }
 // Clinical Notes sheet (M.R.-3): only the values, placed in the sheet's blanks. Places measured from her photo (sheet about 215 × 282 mm).
 function printPreopSheet(a, f, cal) {
   const at = (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + cal.dx}mm;top:${y + cal.dy}mm` }, text);
   const sheet = h('div', { id: 'sheet-root', class: 'cnsheet', style: `width:${cal.w}mm;height:${cal.h}mm` },
     at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(f.written)), at(172, 51, a.ip_no || ''),
-    at(27, 65, f.prof), at(155, 65.5, f.by),
+    at(27, 65, f.prof), at(155, 65.5, drName(f.by)),
     h('div', { class: 'cnbody', style: `left:${12 + cal.dx}mm;top:${88 + cal.dy}mm;width:${cal.w - 24}mm` }, h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
