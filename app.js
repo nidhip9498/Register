@@ -398,8 +398,10 @@ function loginView() {
   const err = h('p', { class: 'error' });
   const help = h('div', {});
   const btn = h('button', { class: 'primary', type: 'submit' }, 'Sign in');
-  const form = h('form', { class: 'card auth', method: 'post', action: '#', id: 'login-form', onsubmit: async (e) => {
-    e.preventDefault();
+  // iPhone offers "Save password?" only after a real form submission, so the form really submits, into a hidden
+  // blank frame (nothing leaves the phone), while the app signs in as before (v151, Nidhi 2026-11-28).
+  const sink = h('iframe', { name: 'login-sink', src: 'about:blank', hidden: true, tabindex: '-1', 'aria-hidden': 'true', style: 'display:none' });
+  const form = h('form', { class: 'card auth', method: 'post', action: 'about:blank', target: 'login-sink', id: 'login-form', onsubmit: async (e) => {
     err.textContent = ''; help.replaceChildren();
     const creds = { username: form.username.value, password: form.password.value };
     try {
@@ -427,7 +429,7 @@ function loginView() {
   h('label', { for: 'login-username' }, 'Username', h('input', { id: 'login-username', name: 'username', type: 'text', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', required: true })),
   h('label', { for: 'login-password' }, 'Password', h('input', { id: 'login-password', name: 'password', type: 'password', autocomplete: 'current-password', required: true })),
   err, help, btn);
-  return h('div', { class: 'center' }, form);
+  return h('div', { class: 'center' }, form, sink);
 }
 
 // Shown on the sign-in screen when this device can't fetch the ward's latest entries.
