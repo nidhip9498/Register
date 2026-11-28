@@ -1237,6 +1237,7 @@ function patientCard(a, date, refresh) {
           // Ward Rounds: Investigations beside the name (Nidhi, 2026-10-31; she took the Discharge Summary icon off again); ICU has it in its tiles.
           icu ? '' : h('span', { class: 'namebtns' },
             h('button', { type: 'button', class: 'icutile slim', onclick: () => investigationsPopup(a) }, 'Investigations'),
+            h('button', { type: 'button', class: 'icutile slim', onclick: () => workupPopup(a) }, 'Work up'),
             h('button', { type: 'button', class: 'icutile slim', onclick: () => preopPopup(a) }, 'Pre-op instructions'))),
         h('div', { class: 'muted small' }, [a.ip_no && `UHID ${a.ip_no}`, dayNo(a, date) && `Day ${dayNo(a, date)} of admission`,
           icu && a.birth_weight && `BW ${a.birth_weight} g`, icu && a.gestation && `GA ${a.gestation} wk`, icu && a.current_weight && `Wt ${a.current_weight} g`,
@@ -3190,6 +3191,7 @@ function icuTiles(a, onSaved) {
     tile('', 'Investigations', () => investigationsPopup(a)),
     tile('', 'OT Notes', () => otNotesPopup(a)),
     tile('', 'Progress Notes', () => progressPopup(a, onSaved)),
+    tile('', 'Work up', () => workupPopup(a)),
     tile('', 'Pre-op instructions', () => preopPopup(a)));
 }
 // Discharge Summary: a large icon under the worklist in the ICU card's corner (what goes in it is still to be decided).
@@ -4556,6 +4558,174 @@ function printPreopSheet(a, f, cal) {
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
   const st = h('style', {}, `@page { size: ${cal.w}mm ${cal.h}mm; margin: 0; }`);
+  document.head.append(st);
+  window.print();
+  st.remove(); document.body.classList.remove('print-sheet'); sheet.remove();
+}
+
+// ---------- Work up (Nidhi, 2026-11-28) ----------
+// Templates: pick one for a patient, it fills the form, then every line is edited for that patient.
+// More templates (GI: ARM, Lump abdomen; Urology: General, Hypospadias, Bladder exstrophy, Epispadias, PUJO) go in this list.
+const WU_NEG = [['pallor', 'Pallor'], ['icterus', 'Icterus'], ['cyanosis', 'Cyanosis'], ['clubbing', 'Clubbing'], ['lymph', 'Lymphadenopathy'], ['edema', 'Edema']];
+const WU_PA = `Inspection: Abdomen non-distended. Umbilicus central and inverted. Moves with respiration. No visible lump, dilated veins or peristalsis. Hernial orifices free.
+Palpation: Soft, non-tender. No guarding or rigidity. No palpable lump. No hepatosplenomegaly. No renal angle tenderness.
+Percussion: Tympanitic note. No free fluid.
+Auscultation: Bowel sounds heard normally.`;
+const WORKUP_TEMPLATES = [
+  { id: 'general', group: 'General', name: 'General', sections: [
+    { title: 'History', items: [
+      ['cc', 'Chief Complaints', ''],
+      ['hopi', 'History of Present Illness', ''],
+      ['past', 'Past History', 'No H/o previous surgery or hospitalisation.'],
+      ['antenatal', 'Antenatal History', 'Antenatal scans normal. No H/o poly/oligohydramnios. No H/o HTN/DM/seizures during pregnancy. No H/o maternal drug intake or radiation exposure.'],
+      ['birth', 'Birth History', 'FT/NVD/CIAB. Passed urine and meconium on D1 of life. No H/o NICU admission.'],
+      ['dev', 'Developmental History', 'Development appropriate for age.'],
+      ['imm', 'Immunisation History', 'Immunised as per age.'],
+      ['family', 'Family History', 'No significant family history.'],
+      ['personal', 'Personal History', 'Diet: mixed. Appetite normal. Sleep normal. Bowel and bladder habits normal.'],
+      ['menstrual', 'Menstrual History', '', 'girl'],
+    ] },
+    { title: 'General Physical Examination', items: [
+      ['gc', 'General condition', 'Conscious, alert, active and playful.'],
+      ['neg', 'Pallor, Icterus, Cyanosis, Clubbing, Lymphadenopathy, Edema'],
+      ['vitals', 'Vitals'],
+      ['h2t', 'Head to Toe Examination', ''],
+    ] },
+    { title: 'Systemic Examination', items: [
+      ['pa', 'Per Abdomen', WU_PA],
+      ['rs', 'Respiratory System', 'Bilateral equal air entry. No added sounds.'],
+      ['cvs', 'Cardiovascular System', 'S1 and S2 heard normally. No murmurs.'],
+      ['cns', 'Central Nervous System', 'Conscious and oriented. No focal neurological deficit.'],
+    ] },
+    { title: 'Local Examination', items: [['local', 'Local Examination', '', 'solo']] },
+    { title: 'Diagnosis', items: [['dx', 'Diagnosis', '', 'solo']] },
+    { title: 'Plan', items: [['plan', 'Plan', '', 'solo']] },
+  ] },
+];
+const wuTemplate = (id) => WORKUP_TEMPLATES.find((t) => t.id === id);
+const isGirl = (a) => /^f/i.test(a.sex || '');
+function workupFill(t, a) {
+  const f = { tpl: t.id };
+  for (const s of t.sections) for (const [k, , def] of s.items) if (def) f[k] = def;
+  for (const [k] of WU_NEG) f['neg_' + k] = 'no';
+  f.dx = a.diagnosis || '';
+  f.plan = a.planned_surgery || '';
+  return f;
+}
+// The printed body: section headings, then "Label: text" (several lines kept).
+function workupBody(t, f, a) {
+  const out = [];
+  for (const s of t.sections) {
+    const rows = [];
+    for (const [k, label, , flag] of s.items) {
+      if (flag === 'girl' && !isGirl(a) && !f[k]) continue;
+      let text = f[k] || '';
+      if (k === 'neg') {
+        const yes = WU_NEG.filter(([x]) => f['neg_' + x] === 'yes').map(([, l]) => l), no = WU_NEG.filter(([x]) => f['neg_' + x] !== 'yes').map(([, l]) => l.toLowerCase());
+        text = [yes.length ? yes.join(', ') + ' present.' : '', no.length ? 'No ' + no.join(', ') + '.' : ''].filter(Boolean).join(' ');
+        if (text) rows.push(h('div', { class: 'wuitem' }, text));
+        continue;
+      }
+      if (k === 'vitals') text = [f.pulse && `Pulse ${f.pulse}/min`, f.bp && `BP ${f.bp} mmHg`, f.temp && `Temperature ${f.temp} °F`].filter(Boolean).join(', ');
+      if (!text) continue;
+      rows.push(flag === 'solo' ? h('div', { class: 'wuitem wutext' }, text) : h('div', { class: 'wuitem' }, h('b', {}, label + ': '), h('span', { class: 'wutext' }, text)));
+    }
+    if (rows.length) out.push(h('div', { class: 'wusec' }, h('div', { class: 'wuhead' }, s.title), ...rows));
+  }
+  return out;
+}
+async function workupPopup(a) {
+  let r;
+  try { r = await api('GET', '/api/workup/' + encodeURIComponent(a.id)); } catch (e) { return toast(e.message, true); }
+  const root = document.getElementById('modal-root'), close = () => root.replaceChildren();
+  let f = r.saved ? { ...r.saved.f } : null;
+  const meta = { prof: (f && f.prof) || fullNames(a.unit) || a.unit || '', by: (f && f.by) || S.user.name, written: (f && f.written) || S.meta.today };
+  const body = h('div', {});
+  const save = async (quiet) => {
+    if (!canEdit() || !f) return;
+    try { await api('PUT', '/api/workup/' + encodeURIComponent(a.id), { f: { ...f, ...meta } }); if (!quiet) toast('Work up saved'); } catch (e) { toast(e.message, true); }
+  };
+  const groups = [...new Set(WORKUP_TEMPLATES.map((t) => t.group))];
+  const chooser = () => {
+    const pick = h('select', {}, h('option', { value: '' }, 'Choose a template…'),
+      groups.map((g) => h('optgroup', { label: g }, WORKUP_TEMPLATES.filter((t) => t.group === g).map((t) => h('option', { value: t.id }, t.name)))));
+    return h('div', { class: 'wuchoose' }, h('div', { class: 'preophd' }, 'Choose template'), pick,
+      h('button', { type: 'button', class: 'primary', onclick: () => {
+        const t = wuTemplate(pick.value); if (!t) return toast('Pick a template first', true);
+        if (f && !confirm('Start again from this template? What is typed now will be replaced.')) return;
+        f = workupFill(t, a); drawForm();
+      } }, 'Use template'));
+  };
+  const drawForm = () => {
+    const t = f && wuTemplate(f.tpl);
+    if (!t) { body.replaceChildren(chooser()); return; }
+    const area = (k, rows) => h('textarea', { rows, oninput: (e) => { f[k] = e.target.value; } }, f[k] || '');
+    const short = (k, ph) => h('input', { value: f[k] || '', placeholder: ph, class: 'short', oninput: (e) => { f[k] = e.target.value; } });
+    const parts = [];
+    for (const s of t.sections) {
+      const solo = s.items.length === 1 && s.items[0][3] === 'solo';
+      parts.push(h('div', { class: 'preophd' }, s.title));
+      for (const [k, label, , flag] of s.items) {
+        if (flag === 'girl' && !isGirl(a) && !f[k]) continue;
+        if (k === 'neg') {
+          parts.push(h('div', { class: 'wuneg' }, WU_NEG.map(([x, l]) => h('label', { class: 'check' },
+            h('input', { type: 'checkbox', checked: f['neg_' + x] === 'yes', onchange: (e) => { f['neg_' + x] = e.target.checked ? 'yes' : 'no'; } }), l)),
+          h('span', { class: 'small muted' }, 'Tick only what is present')));
+        } else if (k === 'vitals') {
+          parts.push(h('div', { class: 'preoprow' }, h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Pulse (/min)'), short('pulse')),
+            h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'BP (mmHg)'), short('bp', 'e.g. 96/60')),
+            h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Temperature (°F)'), short('temp'))));
+        } else {
+          const rows = k === 'pa' ? 5 : ['hopi', 'h2t', 'local'].includes(k) ? 4 : 2;
+          parts.push(solo ? area(k, 3) : h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), area(k, rows)));
+        }
+      }
+    }
+    body.replaceChildren(
+      h('div', { class: 'wutpl small muted' }, `Template: ${t.group === t.name ? t.name : t.group + ' · ' + t.name}`, ' ',
+        h('button', { type: 'button', class: 'ghost small', onclick: () => body.replaceChildren(chooser(), h('button', { type: 'button', class: 'ghost small', onclick: drawForm }, 'Keep this one')) }, 'Change template')),
+      ...parts,
+      h('div', { class: 'btns end' },
+        canEdit() ? h('button', { type: 'button', class: 'ghost', onclick: () => save() }, 'Save') : null,
+        h('button', { type: 'button', class: 'ghost', onclick: async () => { await save(true); printWorkupPlain(a, f, meta); } }, 'Print (A4)'),
+        h('button', { type: 'button', class: 'primary', onclick: async () => { await save(true); printWorkupSheet(a, f, meta); } }, 'Print on Clinical Notes sheet')));
+  };
+  const mfield = (k, label) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), h('input', { value: meta[k] || '', oninput: (e) => { meta[k] = e.target.value; } }));
+  root.replaceChildren(h('div', { class: 'backdrop', onclick: (ev) => ev.target === ev.currentTarget && close() },
+    h('div', { class: 'modal card panel wide preop workup' },
+      h('div', { class: 'mhead' }, h('h2', {}, `Work up · ${a.name}`), h('div', { class: 'btns' }, h('button', { type: 'button', class: 'ghost small', onclick: close }, 'Close'))),
+      h('div', { class: 'grid2' }, mfield('prof', 'Professor I/c'), mfield('by', 'Written by')),
+      body)));
+  drawForm();
+}
+function printWorkupPlain(a, f, meta) {
+  const t = wuTemplate(f.tpl);
+  printSheet('WORK UP', [
+    h('table', { class: 'preopgrid' }, h('tbody', {}, [
+      [['Name', a.name], ['Age / Sex', ageSex(a, S.meta.today)], ['UHID', a.ip_no]],
+      [['Professor I/c', meta.prof], ['Date', fmtDate(meta.written)], ['Bed', a.bed]],
+      [['Written by', drName(meta.by)]],
+    ].map((row) => h('tr', {}, row.map(([l, x]) => h('td', { colspan: row.length === 1 ? 3 : null }, [h('b', {}, l + ': '), x || ''])))))),
+    ...workupBody(t, f, a)], { name: drName(meta.by), designation: S.user.name === meta.by ? mySignature().designation : '' }, true, 'preopa4 wuprint');
+}
+// Clinical Notes sheets: the patient's details sit in each sheet's blanks (a table head repeats on every page), the work-up flows below.
+function printWorkupSheet(a, f, meta) {
+  const t = wuTemplate(f.tpl);
+  const cal = (() => { try { return { dx: 0, dy: 0, w: 215, h: 282, ...JSON.parse(localStorage.getItem('preop-sheet') || '{}') }; } catch (e) { return { dx: 0, dy: 0, w: 215, h: 282 }; } })();
+  // The page's top 40 mm is a margin; the repeated table head covers 40 to 88 mm (Chrome repeats a head only if it is under a quarter page).
+  const TOP = 40;
+  const at = (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + cal.dx}mm;top:${y + cal.dy - TOP}mm` }, text);
+  const head = h('div', { class: 'cnhead', style: `height:${88 + cal.dy - TOP}mm` },
+    at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(meta.written)), at(172, 51, a.ip_no || ''),
+    at(27, 65, meta.prof), at(155, 65.5, drName(meta.by)));
+  const sheet = h('div', { id: 'sheet-root', class: 'cnsheet cnflow', style: `width:${cal.w}mm` },
+    h('table', { class: 'cnflowt' },
+      h('thead', {}, h('tr', {}, h('td', {}, head))),
+      h('tbody', {}, workupBody(t, f, a).map((sec) => h('tr', {}, h('td', { style: `padding-left:${12 + cal.dx}mm !important;padding-right:12mm !important` }, sec))))));
+  document.getElementById('sheet-root')?.remove();
+  document.body.append(sheet);
+  document.body.classList.add('print-sheet');
+  const st = h('style', {}, `@page { size: ${cal.w}mm ${cal.h}mm; margin: ${TOP}mm 0 12mm 0; }`);
   document.head.append(st);
   window.print();
   st.remove(); document.body.classList.remove('print-sheet'); sheet.remove();

@@ -1050,3 +1050,23 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
 .preop .preoptile { display: block; width: 100%; margin-top: .6rem; padding: .6rem; font-weight: 600; }
 .preop .preoptile[hidden], .preop .field[hidden], .preop .preoprow[hidden] { display: none; }
 .preopivf .field { flex: 0 1 12rem; }
+/* v152 Work up (templates) */
+.workup .wuchoose { display: flex; flex-direction: column; gap: .5rem; }
+.workup .wuneg { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; }
+.workup .wutpl { margin-top: .6rem; }
+.workup textarea { width: 100%; }
+.wutext { white-space: pre-wrap; }
+@media print {
+  #sheet-root .wusec { margin-bottom: 3mm; break-inside: auto; }
+  #sheet-root .wuhead { font-weight: 700; text-transform: uppercase; letter-spacing: .03em; margin: 2mm 0 1mm; }
+  #sheet-root .wuitem { margin: 0 0 1.2mm; line-height: 1.4; }
+  body.print-sheet #sheet-root.cnflow { overflow: visible; height: auto; }
+  #sheet-root.cnflow table.cnflowt { width: 100%; border-collapse: collapse; }
+  #sheet-root.cnflow table.cnflowt td { padding: 0 !important; vertical-align: top; }
+  #sheet-root.cnflow .cnhead { position: relative; }
+  #sheet-root.cnflow tbody td { font-size: 11.5pt !important; }
+}
+@media print {
+  #sheet-root .wuitem { break-inside: avoid; }
+  #sheet-root .wuhead { break-after: avoid; }
+}

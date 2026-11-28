@@ -486,7 +486,7 @@ const Store = (() => {
       put(nid, 'note', mine ? { ...strip(mine), note: [mine.note, n.note].filter((x, i, l) => x && l.indexOf(x) === i).join(' | ') } : { ...strip(n), admission_id: keep.id });
       put(n.id, 'note', null);
     }
-    for (const t of ['ot', 'inv', 'move', 'work', 'otnote', 'pnote', 'med', 'ix', 'preop']) for (const r of all(t).filter((x) => x.admission_id === other.id)) put(r.id, t, { ...strip(r), admission_id: keep.id });
+    for (const t of ['ot', 'inv', 'move', 'work', 'otnote', 'pnote', 'med', 'ix', 'preop', 'workup']) for (const r of all(t).filter((x) => x.admission_id === other.id)) put(r.id, t, { ...strip(r), admission_id: keep.id });
     for (const e of all('otentry').filter((x) => x.admission_id === other.id)) put(e.id, 'otentry', { ...strip(e), admission_id: keep.id });
     // Details: fill what the kept entry is missing; short notes from both are kept.
     const next = { ...strip(keep) };
@@ -821,6 +821,17 @@ const Store = (() => {
     put(id, 'preop', { admission_id: a.id, f: cleanFields(body.f, 3000), by: currentUser.id, at: stamp() });
     return { ok: true };
   });
+  // Work-up (Nidhi, 2026-11-28): one per admission, filled from a chosen template and then edited.
+  route('GET', '/api/workup/:id', ANY, ({ params: p }) => {
+    const a = getAdmission(p.id);
+    const saved = all('workup').filter((x) => x.admission_id === a.id).sort((x, y) => (x.at < y.at ? 1 : -1))[0] || null;
+    return { saved: saved ? { ...saved, by_name: userName(saved.by) } : null };
+  });
+  route('PUT', '/api/workup/:id', EDITORS, ({ body, params: p }) => {
+    const a = getAdmission(p.id), id = 'workup:' + a.id.replace(/^[a-z]+:/, '');
+    put(id, 'workup', { admission_id: a.id, f: cleanFields(body.f, 8000), by: currentUser.id, at: stamp() });
+    return { ok: true };
+  });
   route('GET', '/api/otnotes/:id', ANY, ({ params: p }) => all('otnote').filter((n) => n.admission_id === p.id)
     .sort((x, y) => (x.at < y.at ? 1 : -1)).map((n) => ({ ...n, by_name: userName(n.by), edited_name: n.edited_by ? userName(n.edited_by) : '' })));
   route('POST', '/api/otnotes/:id', EDITORS, ({ body, params: p }) => {
@@ -1059,7 +1070,7 @@ const Store = (() => {
       for (const r of [...R.values()]) {
         if (!r.data) continue;
         if (r.type === 'admission') { put(r.id, 'admission', null); out.removed++; }
-        else if (['round', 'note', 'ot', 'move', 'inv', 'otnote', 'pnote', 'med', 'dsum', 'ix', 'preop'].includes(r.type)) put(r.id, r.type, null);
+        else if (['round', 'note', 'ot', 'move', 'inv', 'otnote', 'pnote', 'med', 'dsum', 'ix', 'preop', 'workup'].includes(r.type)) put(r.id, r.type, null);
       }
     }
     for (const p of list) {
@@ -1744,7 +1755,7 @@ const Store = (() => {
     const cutoff = shiftDate(today(), -365);
     const old = all('admission').filter((a) => a.discharge_date && a.discharge_date < cutoff);
     const ids = new Set(old.map((a) => a.id));
-    const related = [...all('round'), ...all('note'), ...all('ot'), ...all('move'), ...all('inv'), ...all('otnote'), ...all('pnote'), ...all('med'), ...all('dsum'), ...all('ix'), ...all('preop')].filter((r) => ids.has(r.admission_id)).map((r) => r.id);
+    const related = [...all('round'), ...all('note'), ...all('ot'), ...all('move'), ...all('inv'), ...all('otnote'), ...all('pnote'), ...all('med'), ...all('dsum'), ...all('ix'), ...all('preop'), ...all('workup')].filter((r) => ids.has(r.admission_id)).map((r) => r.id);
     return { cutoff, patients: old.length, ids: [...ids, ...related] };
   });
 
