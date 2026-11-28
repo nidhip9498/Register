@@ -1021,22 +1021,12 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
   #sheet-root .preoplist { padding-left: 6mm; margin: 0; }
   #sheet-root .preoplist li { margin: 0 0 4px; }
 }
-/* v146: pre-op A4 print fills the page in large type (Nidhi) */
+/* v147: pre-op A4 print 10% larger than v145 (13.5px -> 14.85px), same layout (Nidhi) */
 @media print {
-  body.print-sheet #sheet-root.preopa4 { display: flex !important; flex-direction: column; height: 267mm; font-size: 15pt; }
-  #sheet-root.preopa4 .ophead { font-size: 17pt; margin-bottom: 8mm; }
-  #sheet-root.preopa4 th, #sheet-root.preopa4 td { font-size: 14pt !important; padding: 4px 8px 4px 0 !important; }
-  #sheet-root.preopa4 .preoptitle { font-size: 16pt; margin: 6mm 0 4mm; }
-  #sheet-root.preopa4 .preoplist { font-size: 15pt; line-height: 1.6; padding-left: 8mm; }
-  #sheet-root.preopa4 .preoplist li { margin: 0 0 3mm; }
-  #sheet-root.preopa4 .opsign { margin-top: auto; font-size: 13pt; }
-  #sheet-root.preopa4 .opsign > div { min-width: 75mm; }
-}
-@media print {
-  #sheet-root.preopa4 .ophead, #sheet-root.preopa4 .opdept { font-size: 17pt !important; line-height: 1.4; }
-  #sheet-root.preopa4 .docgrid col:nth-child(odd) { width: 25% !important; }
-  #sheet-root.preopa4 .docgrid col:nth-child(even) { width: 25% !important; }
+  body.print-sheet #sheet-root.preopa4 { font-size: 14.85px; }
+  #sheet-root.preopa4 .ophead, #sheet-root.preopa4 .opdept { font-size: 17.6px !important; }
+  #sheet-root.preopa4 th, #sheet-root.preopa4 td, #sheet-root.preopa4 .opsign { font-size: 14.85px !important; }
+  #sheet-root.preopa4 .preoptitle { font-size: 17.6px; }
+  #sheet-root.preopa4 .preoplist { font-size: 14.85px; }
   #sheet-root.preopa4 th { white-space: nowrap !important; }
-  #sheet-root.preopa4 .preoplist { line-height: 1.8; }
-  #sheet-root.preopa4 .preoplist li { margin: 0 0 5mm; }
 }
