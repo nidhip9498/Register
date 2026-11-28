@@ -111,10 +111,11 @@ function ageMonths(a, date) {
   if (a.admit_date && date > a.admit_date) m += md(a.admit_date, date);
   return m;
 }
-// Rounds: the PALS low limit and the 95th centile BP for age, sex and height (50th height centile until a height is entered).
+// Rounds: the 5th and 95th centile BP for age, sex and height (50th height centile until a height is entered).
 function bpLine(a, date) {
   const mo = ageMonths(a, date), hc = a.height ? growthCentile('hfa', a.sex, mo, a.height) : null, r = bpRef(a.sex, mo, hc ? hc.pct : null);
-  return r ? `BP low <${r.low} · 95th ${r.s95}/${r.d95}` : '';
+  // The table has no 5th centile; it comes from the same normal model as the table: 5th = 50th − (95th − 50th) (Nidhi, 2026-11-28).
+  return r ? `BP 5th ${2 * r.s50 - r.s95}/${2 * r.d50 - r.d95} · 95th ${r.s95}/${r.d95}` : '';
 }
 const ageSex = (a, date) => [ageText(a, date), a.sex].filter(Boolean).join(' / ');
 // Fever = Yes opens two more boxes: highest temperature and the number of spikes (Nidhi, 2026-11-06).
