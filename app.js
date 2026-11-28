@@ -4589,7 +4589,7 @@ function printPreopSheet(a, f, cal) {
 const WU_NEG = [['pallor', 'Pallor'], ['icterus', 'Icterus'], ['cyanosis', 'Cyanosis'], ['clubbing', 'Clubbing'], ['lymph', 'Lymphadenopathy'], ['edema', 'Edema']];
 // Per Abdomen in four parts, normal findings written along her checklist (Nidhi, 2026-11-28).
 const WU_PA = [
-  ['pa_insp', 'Inspection', 'Shape of abdomen normal; no distension or localised bulge. Moves with respiration, all parts moving symmetrically. Skin over the abdomen normal, no scars. No dilated veins. Umbilicus normal, central and inverted. No visible pulsation, peristalsis or mass. Flanks not full. Hernial orifices free. External genitalia normal.'],
+  ['pa_insp', 'Inspection', 'No distension or visible lump. All quadrants move symmetrically with respiration. Skin over abdomen normal. No dilated veins, previous scars or discolouration. Umbilicus inverted and central. No visible pulsations or peristalsis. Flanks not full. Hernial orifices normal. External genitalia normal.'],
   ['pa_palp', 'Palpation', 'Soft. No guarding or rigidity. No area of warmth or tenderness. No organomegaly: liver, spleen and kidneys not palpable. No palpable mass. No renal angle tenderness.'],
   ['pa_perc', 'Percussion', 'Tympanitic note. Liver span normal for age. No shifting dullness. No fluid thrill. Renal angles resonant.'],
   ['pa_ausc', 'Auscultation', 'Bowel sounds normal. No bruit.'],
@@ -4602,7 +4602,7 @@ const WORKUP_TEMPLATES = [
       ['cc', 'Chief Complaints', ''],
       ['hopi', 'History of Present Illness', ''],
       ['past', 'Past History', 'No H/o previous surgery or hospitalisation.'],
-      ['antenatal', 'Antenatal History', 'Antenatal scans normal. No H/o poly/oligohydramnios. No H/o HTN/DM/seizures during pregnancy. No H/o maternal drug intake or radiation exposure.'],
+      ['antenatal', 'Antenatal History', 'Antenatal scans apparently normal. No H/o poly/oligohydramnios. No H/o HTN/DM/thyroid disorder/seizures during pregnancy. No H/o rashes or any illness during pregnancy. No H/o blood transfusion. No H/o maternal drug intake or radiation exposure. Iron and folic acid tablets taken.'],
       ['birth', 'Birth History', 'FT/NVD/CIAB. Passed urine and meconium on D1 of life. No H/o NICU admission.'],
       ['dev', 'Developmental History', 'Development appropriate for age.'],
       ['imm', 'Immunisation History', 'Immunised as per age.'],
@@ -4754,7 +4754,17 @@ async function workupPopup(a) {
           if (f.pa) parts.push(h('label', { class: 'field wupasub' }, h('span', { class: 'flabel' }, 'Per Abdomen (earlier note)'), area('pa', 4)));
         } else if (k === 'anthro') {
           const out = h('div', { class: 'small wucent' });
-          const show = () => { out.textContent = anthroText(f, a) ? 'WHO: ' + anthroText(f, a) : ''; };
+          const show = () => {
+            const mo = ageMonths(a, S.meta.today), why = [];
+            if (mo == null) why.push('age not known: add the date of birth or age in the patient details');
+            else if (!growthSex(a.sex)) why.push('sex not entered for this patient');
+            else {
+              if (f.weight && mo > 120) why.push('WHO weight centiles stop at 10 years');
+              if (f.hc && mo > 60) why.push('WHO head circumference centiles stop at 5 years');
+              if (f.height && mo > 228) why.push('WHO height centiles stop at 19 years');
+            }
+            out.textContent = [anthroText(f, a) && 'WHO: ' + anthroText(f, a), why.length && `No centile: ${why.join('; ')}.`].filter(Boolean).join(' ');
+          };
           const num = (key, ph) => h('input', { value: f[key] || '', placeholder: ph, inputmode: 'decimal', class: 'short', oninput: (e) => { f[key] = e.target.value; show(); } });
           parts.push(h('div', { class: 'preoprow' }, h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Weight (kg)'), num('weight')),
             h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Height / length (cm)'), num('height')),
