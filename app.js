@@ -4648,7 +4648,7 @@ function wuPatient(f, a) {
   return f;
 }
 function anthroText(f, a) {
-  const mo = ageMonths(a, S.meta.today), c = (k, v) => centileText(growthCentile(k, a.sex, mo, v));
+  const mo = ageMonths(a, S.meta.today), c = (k, v) => bothCentiles(k, a.sex, mo, v);
   return [f.weight && `Weight ${f.weight} kg${c('wfa', f.weight) ? ` (${c('wfa', f.weight)})` : ''}`, f.height && `Height ${f.height} cm${c('hfa', f.height) ? ` (${c('hfa', f.height)})` : ''}`,
     f.hc && `Head circumference ${f.hc} cm${c('hcfa', f.hc) ? ` (${c('hcfa', f.hc)})` : ''}`].filter(Boolean).join(', ');
 }
@@ -4759,11 +4759,11 @@ async function workupPopup(a) {
             if (mo == null) why.push('age not known: add the date of birth or age in the patient details');
             else if (!growthSex(a.sex)) why.push('sex not entered for this patient');
             else {
-              if (f.weight && mo > 120) why.push('WHO weight centiles stop at 10 years');
+              if (f.weight && mo > 216) why.push('weight centiles stop at 18 years (IAP)');
               if (f.hc && mo > 60) why.push('WHO head circumference centiles stop at 5 years');
-              if (f.height && mo > 228) why.push('WHO height centiles stop at 19 years');
+              if (f.height && mo > 228) why.push('height centiles stop at 19 years (WHO)');
             }
-            out.textContent = [anthroText(f, a) && 'WHO: ' + anthroText(f, a), why.length && `No centile: ${why.join('; ')}.`].filter(Boolean).join(' ');
+            out.textContent = [anthroText(f, a), why.length && `No centile: ${why.join('; ')}.`].filter(Boolean).join(' ');
           };
           const num = (key, ph) => h('input', { value: f[key] || '', placeholder: ph, inputmode: 'decimal', class: 'short', oninput: (e) => { f[key] = e.target.value; show(); } });
           parts.push(h('div', { class: 'preoprow' }, h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Weight (kg)'), num('weight')),
