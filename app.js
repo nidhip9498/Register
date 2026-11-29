@@ -112,10 +112,15 @@ function ageMonths(a, date) {
   return m;
 }
 // Rounds: the 50th and 95th centile BP for age, sex and height (50th height centile until a height is entered).
-function bpLine(a, date) {
-  const mo = ageMonths(a, date), hc = a.height ? growthCentile('hfa', a.sex, mo, a.height) : null, r = bpRef(a.sex, mo, hc ? hc.pct : null);
-  // 50th and 95th, with how they were worked out (Nidhi, 2026-11-28).
-  return r ? `BP 50th ${r.s50}/${r.d50} · 95th ${r.s95}/${r.d95} (${r.byHeight ? 'for age and height' : 'for age and height; height not entered, 50th centile height used'})` : '';
+function bpRef4(a, date) {
+  const mo = ageMonths(a, date), hc = a.height ? growthCentile('hfa', a.sex, mo, a.height) : null;
+  return bpRef(a.sex, mo, hc ? hc.pct : null);
+}
+// 50th and 95th; how they were worked out goes on the next line in italics (Nidhi, 2026-11-29).
+function bpLine(a, date) { const r = bpRef4(a, date); return r ? `BP 50th ${r.s50}/${r.d50} · 95th ${r.s95}/${r.d95}` : ''; }
+function bpNote(a, date) {
+  const r = bpRef4(a, date);
+  return r ? h('div', { class: 'bpnote' }, r.byHeight ? '(BP centiles for age and height)' : '(BP centiles for age and height; height not entered, 50th centile height used)') : '';
 }
 const ageSex = (a, date) => [ageText(a, date), a.sex].filter(Boolean).join(' / ');
 // Fever = Yes opens two more boxes: highest temperature and the number of spikes (Nidhi, 2026-11-06).
@@ -1262,7 +1267,7 @@ function patientCard(a, date, refresh) {
             h('button', { type: 'button', class: 'icutile slim', onclick: () => preopPopup(a) }, 'Pre-op instructions'))),
         h('div', { class: 'muted small' }, [a.ip_no && `UHID ${a.ip_no}`, dayNo(a, date) && `Day ${dayNo(a, date)} of admission`,
           icu && a.birth_weight && `BW ${a.birth_weight} g`, icu && a.gestation && `GA ${a.gestation} wk`, icu && a.current_weight && `Wt ${a.current_weight} g`,
-          !icu && a.weight && `Wt ${a.weight} kg`, bpLine(a, date)].filter(Boolean).join(' · ')),
+          !icu && a.weight && `Wt ${a.weight} kg`, bpLine(a, date)].filter(Boolean).join(' · '), bpNote(a, date)),
         a.diagnosis && h('div', { class: 'rdx' }, h('span', {}, 'Diagnosis'), a.diagnosis),
         h('div', { class: 'procwork' + (icu ? ' icu' : '') }, procedureBox(a, surgeries, () => refresh(id)), icu ? '' : workBox(a)),
         icu ? icuTiles(a, () => refresh(id)) : ''),
