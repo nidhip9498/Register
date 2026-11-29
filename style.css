@@ -1090,3 +1090,5 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
 .namebtns { flex-wrap: wrap; max-width: 100%; }
 @media (max-width: 700px) { .rtitle .namebtns { display: flex; flex-basis: 100%; margin-left: 0; margin-top: .3rem; } }
 .bpnote { font-style: italic; font-size: .85em; }
+.hist tr.noround td { color: var(--muted); font-style: italic; }
+.hist tr.noround td { color: var(--muted); font-style: italic; }

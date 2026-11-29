@@ -1739,8 +1739,11 @@ async function patientView(main, id) {
   const keys = [...new Set([...monitorFor(a), ...extrasOf(a).map((e) => e.key), ...a.rounds.flatMap((r) => Object.keys(r.vals))])];
   const icu = isIcu(a.bed);
   const end = a.discharge_date || S.meta.today;
-  const rows = [...new Set([...a.rounds.map((r) => r.date), ...a.notes.map((n) => n.date)])].sort()
-    .map((d) => a.rounds.find((r) => r.date === d) || { date: d, vals: {}, remarks: '', filled_by: '' });
+  const dates = [...new Set([...a.rounds.map((r) => r.date), ...a.notes.map((n) => n.date)])].sort();
+  // Days after the first round with nothing saved show as "No round saved", so a gap is plain to see (Nidhi, 2026-11-29).
+  if (dates.length) for (let d = addDays(dates[0], 1); d <= end && d <= S.meta.today; d = addDays(d, 1)) if (!dates.includes(d)) dates.push(d);
+  dates.sort();
+  const rows = dates.map((d) => a.rounds.find((r) => r.date === d) || { date: d, vals: {}, remarks: a.notes.some((n) => n.date === d) ? '' : 'No round saved', filled_by: '', missing: !a.notes.some((n) => n.date === d) });
   if (S.occBack) main.append(h('button', { type: 'button', class: 'backcorner', onclick: occGoBack, title: 'Back to the list' }, `‹ Back to ${S.occBack.title} patients`));
   main.append(
     h('div', { class: 'toolbar' },
@@ -1770,7 +1773,7 @@ async function patientView(main, id) {
     h('h3', {}, 'Daily rounds'),
     rows.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'hist' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Date'), a.surgery_date && h('th', {}, 'POD'), keys.map((k) => h('th', {}, fieldLabel(k) + (unitOf(k, a) ? ` (${unitOf(k, a)})` : ''))), h('th', {}, 'Remarks'), h('th', {}, `${a.unit || 'Consultant'} notes`), h('th', {}, 'By'))),
-      h('tbody', {}, rows.map((r) => h('tr', {},
+      h('tbody', {}, rows.map((r) => h('tr', { class: r.missing ? 'noround' : '' },
         h('td', {}, fmtDate(r.date)),
         a.surgery_date && h('td', {}, podText(a, r.date).replace('POD ', '')),
         keys.map((k) => h('td', {}, r.vals[k] || '')),
