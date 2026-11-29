@@ -1770,6 +1770,12 @@ async function patientView(main, id) {
         fact('Short notes', a.instructions)),
       canEdit() && !a.discharge_date && h('button', { class: 'ghost small', onclick: () => admitModal(null, a) }, 'Edit details')),
     a.ot.length ? [h('h3', {}, 'OT findings & instructions'), h('div', { class: 'card ot' }, otList(a.ot, () => render()))] : '',
+    (a.elsewhere || []).length ? h('div', { class: 'card warnbox' },
+      h('b', {}, `${a.elsewhere.length} round ${a.elsewhere.length === 1 ? 'entry' : 'entries'} for this child saved under another entry`),
+      h('ul', {}, a.elsewhere.map((r) => h('li', {}, `${fmtDate(r.date)} · under ${r.under}${r.filled_by ? ' · by ' + r.filled_by : ''}`))),
+      canEdit() ? h('button', { type: 'button', class: 'primary', onclick: async () => {
+        try { const out = await api('POST', `/api/admissions/${a.id}/adopt-rounds`, { ids: a.elsewhere.map((r) => r.id) }); toast(`${out.moved} round ${out.moved === 1 ? 'entry' : 'entries'} brought here`); render(); } catch (e) { toast(e.message, true); }
+      } }, 'Bring them to this patient') : '') : '',
     h('h3', {}, 'Daily rounds'),
     rows.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'hist' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Date'), a.surgery_date && h('th', {}, 'POD'), keys.map((k) => h('th', {}, fieldLabel(k) + (unitOf(k, a) ? ` (${unitOf(k, a)})` : ''))), h('th', {}, 'Remarks'), h('th', {}, `${a.unit || 'Consultant'} notes`), h('th', {}, 'By'))),

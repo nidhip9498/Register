@@ -999,6 +999,31 @@ const Store = (() => {
     return { ok: true };
   });
 
+  // Round entries for this child saved under another entry: a duplicate admission (same UHID or name), or an entry since
+  // merged away. The activity log names the patient for each round saved, which finds them (Nidhi, 2026-11-29).
+  function roundsElsewhere(a) {
+    const norm = (x) => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const nm = norm(a.name), u = norm(a.ip_no);
+    const twins = new Set(all('admission').filter((x) => x.id !== a.id && ((u && norm(x.ip_no) === u) || (nm && norm(x.name) === nm))).map((x) => x.id));
+    const logged = new Set(all('audit').filter((x) => x.action === 'round entry').map((x) => norm(x.detail)));
+    const from = a.admit_date || '0000-00-00', to = a.discharge_date || today();
+    const mine = new Set(all('round').filter((r) => r.admission_id === a.id).map((r) => r.date));
+    return all('round').filter((r) => r.admission_id !== a.id && r.date >= from && r.date <= to && !mine.has(r.date)
+      && (twins.has(r.admission_id) || (nm && logged.has(`${nm} ${r.date}`) && !get(r.admission_id))))
+      .sort((x, y) => (x.date < y.date ? -1 : 1))
+      .map((r) => { const o = get(r.admission_id); return { id: r.id, date: r.date, vals: r.vals, remarks: r.remarks, filled_by: userName(r.filled_by), under: o ? `${o.name} (${o.bed}${o.discharge_date ? ', discharged' : ''})` : 'an entry that was removed' }; });
+  }
+  route('POST', '/api/admissions/:id/adopt-rounds', EDITORS, ({ body, params: p }) => {
+    const a = getAdmission(p.id), want = new Set((body.ids || []).map((x) => str(x, 200)));
+    const found = roundsElsewhere(a).filter((r) => want.has(r.id));
+    for (const f of found) {
+      const r = get(f.id);
+      put(`round:${a.id}:${r.date}`, 'round', { ...strip(r), admission_id: a.id });
+      put(r.id, 'round', null);
+    }
+    audit('rounds brought back', `${a.name}: ${found.map((f) => f.date).join(', ')}`);
+    return { moved: found.length };
+  });
   route('GET', '/api/admissions/:id', ANY, ({ params: p }) => {
     const a = getAdmission(p.id);
     const rounds = all('round').filter((r) => r.admission_id === a.id).sort((x, y) => (x.date < y.date ? -1 : 1))
@@ -1006,7 +1031,7 @@ const Store = (() => {
     const notes = all('note').filter((n) => n.admission_id === a.id).map((n) => ({ date: n.date, note: n.note }));
     const moves = all('move').filter((m) => m.admission_id === a.id).sort((x, y) => (x.move_date < y.move_date ? -1 : x.move_date > y.move_date ? 1 : x.at - y.at));
     // admitted_by: who admitted the patient (the discharge summary's Admission SR).
-    return { ...a, rounds, notes, moves, ot: otByAdmission()[a.id] || [], otprocs: otProcs()[a.id] || [], otpending: otPending()[a.id] || [], planned_surgery: plannedByAdmission()[a.id] || '', admitted_by: userName(a.created_by) };
+    return { ...a, rounds, notes, elsewhere: roundsElsewhere(a), moves, ot: otByAdmission()[a.id] || [], otprocs: otProcs()[a.id] || [], otpending: otPending()[a.id] || [], planned_surgery: plannedByAdmission()[a.id] || '', admitted_by: userName(a.created_by) };
   });
 
   route('GET', '/api/patients', ANY, ({ query }) => {

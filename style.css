@@ -1092,3 +1092,5 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
 .bpnote { font-style: italic; font-size: .85em; }
 .hist tr.noround td { color: var(--muted); font-style: italic; }
 .hist tr.noround td { color: var(--muted); font-style: italic; }
+.card.warnbox { border: 1px solid #e0a43a; background: color-mix(in srgb, #f5b942 12%, var(--card)); margin-bottom: 1rem; }
+.card.warnbox ul { margin: .4rem 0 .6rem 1.1rem; padding: 0; }
