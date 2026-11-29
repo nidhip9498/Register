@@ -1625,6 +1625,7 @@ function admitModal(bed, a, opts = {}) {
       input('Age (or date of birth)', 'age', { placeholder: 'e.g. 3y 8m 12d', oninput: (ev) => drawCorner(ev.target.form) }),
       sexSel,
       input('Weight (kg)', 'weight', { inputmode: 'decimal' }),
+      input('Height (cm)', 'height', { inputmode: 'decimal' }), // for BP and growth centiles (Nidhi, 2026-11-29)
     ],
     input('CR No.', 'cr_no', { placeholder: 'H-000000-26', autocomplete: 'off' }),
     input('Diagnosis', 'diagnosis', {}, 'span2'),
@@ -1647,6 +1648,7 @@ function admitModal(bed, a, opts = {}) {
       diagnosis: v('diagnosis'), procedure_done: v('procedure_done'),
       admit_date: v('admit_date'), instructions: v('instructions'),
     };
+    if (form.elements.namedItem('height')) payload.height = v('height');
     if (editing) {
       payload.monitor = [...form.querySelectorAll('input[name=monitor]:checked')].map((c) => c.value);
       payload.extra_fields = [...form.querySelectorAll('.xrow')].map((r) => {
@@ -1761,6 +1763,7 @@ async function patientView(main, id) {
         icu && fact('Date of birth', fmtDate(a.dob)), icu && fact('Birth weight', a.birth_weight && `${a.birth_weight} g`),
         icu && fact('Gestation', a.gestation && `${a.gestation} wk`), icu && fact('Current weight', a.current_weight && `${a.current_weight} g`),
         !icu && fact('Weight', a.weight && `${a.weight} kg`),
+        !icu && fact('Height', a.height && `${a.height} cm`),
         fact('Short notes', a.instructions)),
       canEdit() && !a.discharge_date && h('button', { class: 'ghost small', onclick: () => admitModal(null, a) }, 'Edit details')),
     a.ot.length ? [h('h3', {}, 'OT findings & instructions'), h('div', { class: 'card ot' }, otList(a.ot, () => render()))] : '',
