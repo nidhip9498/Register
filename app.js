@@ -4529,8 +4529,7 @@ async function preopPopup(a) {
   extraBox.hidden = !f.extra; addExtra.hidden = !!f.extra;
   const ivfKnown = PREOP_FLUIDS.includes(f.ivf) || f.ivf === 'none';
   abx3box.hidden = !f.abx3; add3.hidden = !!f.abx3;
-  const offs = (() => { try { return JSON.parse(localStorage.getItem('preop-sheet') || '{}'); } catch (e) { return {}; } })();
-  const cal = { dx: 0, dy: 0, w: 215, h: 282, ...offs };
+  const cal = sheetCal();
   const calIn = (k, label) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), h('input', { type: 'number', step: k.startsWith('d') ? 1 : 1, value: cal[k], class: 'short', oninput: (e) => { cal[k] = parseFloat(e.target.value) || 0; try { localStorage.setItem('preop-sheet', JSON.stringify(cal)); } catch (x) { /* storage blocked */ } } }));
   const save = async (quiet) => {
     if (!canEdit()) return;
@@ -4586,12 +4585,26 @@ function printPreopPlain(a, f) {
     h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)], { name: drName(f.by), designation: S.user.name === f.by ? mySignature().designation : '' }, false, 'preopa4');
 }
 // Clinical Notes sheet (M.R.-3): only the values, placed in the sheet's blanks. Places measured from her photo (sheet about 215 × 282 mm).
+// Clinical Notes sheet positions (mm). v165: Nidhi found the details sit right when moved 12 mm right and 15 mm down, so that
+// is now built in; the Line up offsets move only the details in the blanks, and the notes stay inside the sheet.
+const CN_HX = 12, CN_HY = 15, CN_X = 12, CN_FRONT_TOP = 103, CN_BACK_TOP = 61;
+function sheetCal() {
+  let c = {};
+  try { c = JSON.parse(localStorage.getItem('preop-sheet') || '{}'); } catch (e) { c = {}; }
+  if (!c.v165) {
+    if ('dx' in c || 'dy' in c) { c.dx = (c.dx || 0) - CN_HX; c.dy = (c.dy || 0) - CN_HY; }
+    c.v165 = 1;
+    try { localStorage.setItem('preop-sheet', JSON.stringify(c)); } catch (e) { /* storage blocked */ }
+  }
+  return { dx: 0, dy: 0, w: 215, h: 282, ...c };
+}
+const cnAt = (cal) => (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + CN_HX + cal.dx}mm;top:${y + CN_HY + cal.dy}mm` }, text);
 function printPreopSheet(a, f, cal) {
-  const at = (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + cal.dx}mm;top:${y + cal.dy}mm` }, text);
+  const at = cnAt(cal);
   const sheet = h('div', { id: 'sheet-root', class: 'cnsheet', style: `width:${cal.w}mm;height:${cal.h}mm` },
     at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(f.written)), at(172, 51, a.ip_no || ''),
     at(27, 65, f.prof), at(155, 65.5, drName(f.by)),
-    h('div', { class: 'cnbody', style: `left:${12 + cal.dx}mm;top:${88 + cal.dy}mm;width:${cal.w - 24}mm` }, h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)));
+    h('div', { class: 'cnbody', style: `left:${CN_X}mm;top:${CN_FRONT_TOP}mm;width:${cal.w - 2 * CN_X}mm` }, h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
@@ -4833,18 +4846,17 @@ function printWorkupPlain(a, f, meta) {
 // in its blanks, notes from 88 mm), even pages are the back (PHYSICAL EXAMINATION, with Temp/Pulse/Resp/B.P./Weight in its band).
 // History starts on the front; the examination starts on the back. Pages are laid out here, block by block, because Chrome
 // cannot give alternate pages different heads.
-const CN_BACK_VITALS = [['temp', 24, (v) => `${v} °F`], ['pulse', 73, (v) => `${v}/min`], ['rr', 112, (v) => `${v}/min`], ['bp', 150, (v) => v], ['weight', 195, (v) => `${v} kg`]];
 function printWorkupSheet(a, f, meta) {
   const t = wuTemplate(f.tpl);
-  const cal = (() => { try { return { dx: 0, dy: 0, w: 215, h: 282, ...JSON.parse(localStorage.getItem('preop-sheet') || '{}') }; } catch (e) { return { dx: 0, dy: 0, w: 215, h: 282 }; } })();
-  const X = 12, BOT = 12, FRONT_TOP = 88, BACK_TOP = 46, BAND_Y = 30, PX = 96 / 25.4;
+  const cal = sheetCal();
+  const X = CN_X, BOT = 12, FRONT_TOP = CN_FRONT_TOP, BACK_TOP = CN_BACK_TOP, PX = 96 / 25.4;
   const meas = h('div', { class: 'cnmeasure', style: `width:${cal.w - 2 * X}mm` });
   document.body.append(meas);
   const tall = (el) => { meas.replaceChildren(el); const v = meas.offsetHeight; meas.replaceChildren(); return v; };
   const pages = [];
   let cur = null, used = 0;
   const newPage = () => { cur = { back: pages.length % 2 === 1, items: [], vitals: false }; pages.push(cur); used = 0; };
-  const room = () => (cal.h - BOT - (cur.back ? BACK_TOP : FRONT_TOP) - cal.dy) * PX - used;
+  const room = () => (cal.h - BOT - (cur.back ? BACK_TOP : FRONT_TOP)) * PX - used;
   const place = (el, hgt) => { cur.items.push(el); used += hgt; };
   // A long paragraph is cut at a word so it carries on over the page.
   const cut = (el, space) => {
@@ -4873,7 +4885,7 @@ function printWorkupSheet(a, f, meta) {
     }
   };
   newPage();
-  workupBody(t, f, a, { noVitals: true }).forEach((sec, si) => {
+  workupBody(t, f, a).forEach((sec, si) => {
     const isExam = sec.dataset.sec !== 'History';
     if (isExam && !pages.some((p) => p.vitals)) {
       if (!cur.back && used) newPage();
@@ -4890,12 +4902,12 @@ function printWorkupSheet(a, f, meta) {
     });
   });
   meas.remove();
-  const at = (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + cal.dx}mm;top:${y + cal.dy}mm` }, text);
+  const at = cnAt(cal);
   const sheet = h('div', { id: 'sheet-root', class: 'cnsheet cnpages', style: `width:${cal.w}mm` }, pages.map((p) => h('div', { class: 'cnpage ' + (p.back ? 'cnback' : 'cnfront'), style: `width:${cal.w}mm;height:${cal.h}mm` },
     p.back
-      ? (p.vitals ? CN_BACK_VITALS.filter(([k]) => f[k]).map(([k, x, fmt]) => at(x, BAND_Y, fmt(f[k]), 'cnvital')) : [])
+      ? [] // the back's Temp/Pulse/Resp/B.P./Weight row stays blank for hand-writing (Nidhi, v165); vitals print in the examination
       : [at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(meta.written)), at(172, 51, a.ip_no || ''), at(27, 65, meta.prof), at(155, 65.5, drName(meta.by))],
-    h('div', { class: 'cnpb', style: `left:${X + cal.dx}mm;top:${(p.back ? BACK_TOP : FRONT_TOP) + cal.dy}mm;width:${cal.w - 2 * X}mm` }, p.items))));
+    h('div', { class: 'cnpb', style: `left:${X}mm;top:${p.back ? BACK_TOP : FRONT_TOP}mm;width:${cal.w - 2 * X}mm` }, p.items))));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
