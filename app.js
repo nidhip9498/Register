@@ -4671,12 +4671,13 @@ function anthroText(f, a) {
     f.hc && `Head circumference ${f.hc} cm${c('hcfa', f.hc) ? ` (${c('hcfa', f.hc)})` : ''}`].filter(Boolean).join(', ');
 }
 // The printed body: section headings, then "Label: text" (several lines kept).
-function workupBody(t, f, a) {
+function workupBody(t, f, a, opts = {}) {
   const out = [];
   for (const s of t.sections) {
     const rows = [];
     for (const [k, label, , flag] of s.items) {
       if (flag === 'girl' && !isGirl(a) && !f[k]) continue;
+      if (k === 'vitals' && opts.noVitals) continue;
       let text = f[k] || '';
       if (k === 'neg') {
         const yes = WU_NEG.filter(([x]) => f['neg_' + x] === 'yes').map(([, l]) => l), no = WU_NEG.filter(([x]) => f['neg_' + x] !== 'yes').map(([, l]) => l.toLowerCase());
@@ -4694,7 +4695,7 @@ function workupBody(t, f, a) {
       if (!text) continue;
       rows.push(flag === 'solo' ? h('div', { class: 'wuitem wutext' }, text) : h('div', { class: 'wuitem' }, h('b', {}, label + ': '), h('span', { class: 'wutext' }, text)));
     }
-    if (rows.length) out.push(h('div', { class: 'wusec' }, h('div', { class: 'wuhead' }, s.title), ...rows));
+    if (rows.length) out.push(h('div', { class: 'wusec', 'data-sec': s.title }, h('div', { class: 'wuhead' }, s.title), ...rows));
   }
   return out;
 }
@@ -4828,25 +4829,79 @@ function printWorkupPlain(a, f, meta) {
     ].map((row) => h('tr', {}, row.map(([l, x]) => h('td', { colspan: row.length === 1 ? 3 : null }, [h('b', {}, l + ': '), x || ''])))))),
     ...workupBody(t, f, a)], { name: drName(meta.by), designation: S.user.name === meta.by ? mySignature().designation : '' }, false, 'preopa4 wuprint');
 }
-// Clinical Notes sheets: the patient's details sit in each sheet's blanks (a table head repeats on every page), the work-up flows below.
+// Clinical Notes sheets, printed both sides (v164, Nidhi 2026-11-30): odd pages are the front of the sheet (patient details
+// in its blanks, notes from 88 mm), even pages are the back (PHYSICAL EXAMINATION, with Temp/Pulse/Resp/B.P./Weight in its band).
+// History starts on the front; the examination starts on the back. Pages are laid out here, block by block, because Chrome
+// cannot give alternate pages different heads.
+const CN_BACK_VITALS = [['temp', 24, (v) => `${v} °F`], ['pulse', 73, (v) => `${v}/min`], ['rr', 112, (v) => `${v}/min`], ['bp', 150, (v) => v], ['weight', 195, (v) => `${v} kg`]];
 function printWorkupSheet(a, f, meta) {
   const t = wuTemplate(f.tpl);
   const cal = (() => { try { return { dx: 0, dy: 0, w: 215, h: 282, ...JSON.parse(localStorage.getItem('preop-sheet') || '{}') }; } catch (e) { return { dx: 0, dy: 0, w: 215, h: 282 }; } })();
-  // The page's top 40 mm is a margin; the repeated table head covers 40 to 88 mm (Chrome repeats a head only if it is under a quarter page).
-  const TOP = 40;
-  const at = (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + cal.dx}mm;top:${y + cal.dy - TOP}mm` }, text);
-  const head = h('div', { class: 'cnhead', style: `height:${88 + cal.dy - TOP}mm` },
-    at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(meta.written)), at(172, 51, a.ip_no || ''),
-    at(27, 65, meta.prof), at(155, 65.5, drName(meta.by)));
-  const sheet = h('div', { id: 'sheet-root', class: 'cnsheet cnflow', style: `width:${cal.w}mm` },
-    h('table', { class: 'cnflowt' },
-      h('thead', {}, h('tr', {}, h('td', {}, head))),
-      h('tbody', {}, workupBody(t, f, a).map((sec) => h('tr', {}, h('td', { style: `padding-left:${12 + cal.dx}mm !important;padding-right:12mm !important` }, sec))))));
+  const X = 12, BOT = 12, FRONT_TOP = 88, BACK_TOP = 46, BAND_Y = 30, PX = 96 / 25.4;
+  const meas = h('div', { class: 'cnmeasure', style: `width:${cal.w - 2 * X}mm` });
+  document.body.append(meas);
+  const tall = (el) => { meas.replaceChildren(el); const v = meas.offsetHeight; meas.replaceChildren(); return v; };
+  const pages = [];
+  let cur = null, used = 0;
+  const newPage = () => { cur = { back: pages.length % 2 === 1, items: [], vitals: false }; pages.push(cur); used = 0; };
+  const room = () => (cal.h - BOT - (cur.back ? BACK_TOP : FRONT_TOP) - cal.dy) * PX - used;
+  const place = (el, hgt) => { cur.items.push(el); used += hgt; };
+  // A long paragraph is cut at a word so it carries on over the page.
+  const cut = (el, space) => {
+    const tx = el.classList.contains('wutext') && !el.children.length ? el : el.querySelector(':scope > .wutext');
+    if (!tx || space < 3 * 22) return null;
+    const words = tx.textContent.split(/(?<=\s)/);
+    let lo = 1, hi = words.length - 1, best = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1, c = el.cloneNode(true), ct = c.classList.contains('wutext') && !c.children.length ? c : c.querySelector(':scope > .wutext');
+      ct.textContent = words.slice(0, mid).join('');
+      if (tall(c) <= space) { best = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    if (!best) return null;
+    const first = el.cloneNode(true), rest = h('div', { class: 'wuitem wutext' }, words.slice(best).join(''));
+    (first.classList.contains('wutext') && !first.children.length ? first : first.querySelector(':scope > .wutext')).textContent = words.slice(0, best).join('');
+    return [first, rest];
+  };
+  const put = (el) => {
+    for (let guard = 0; guard < 200; guard++) {
+      const hgt = tall(el);
+      if (hgt <= room()) return place(el, hgt);
+      const parts = cut(el, room());
+      if (parts) { place(parts[0], tall(parts[0])); el = parts[1]; newPage(); continue; }
+      if (!used) return place(el, hgt); // taller than a whole sheet and cannot be cut: print what fits
+      newPage();
+    }
+  };
+  newPage();
+  workupBody(t, f, a, { noVitals: true }).forEach((sec, si) => {
+    const isExam = sec.dataset.sec !== 'History';
+    if (isExam && !pages.some((p) => p.vitals)) {
+      if (!cur.back && used) newPage();
+      cur.vitals = true;
+    }
+    const kids = [...sec.children];
+    kids.forEach((el, i) => {
+      if (el.classList.contains('wuhead') && kids[i + 1]) {
+        // keep a heading with the first line under it
+        const need = tall(el) + Math.min(tall(kids[i + 1]), 3 * 22);
+        if (need > room() && used) newPage();
+      }
+      put(el);
+    });
+  });
+  meas.remove();
+  const at = (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + cal.dx}mm;top:${y + cal.dy}mm` }, text);
+  const sheet = h('div', { id: 'sheet-root', class: 'cnsheet cnpages', style: `width:${cal.w}mm` }, pages.map((p) => h('div', { class: 'cnpage ' + (p.back ? 'cnback' : 'cnfront'), style: `width:${cal.w}mm;height:${cal.h}mm` },
+    p.back
+      ? (p.vitals ? CN_BACK_VITALS.filter(([k]) => f[k]).map(([k, x, fmt]) => at(x, BAND_Y, fmt(f[k]), 'cnvital')) : [])
+      : [at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(meta.written)), at(172, 51, a.ip_no || ''), at(27, 65, meta.prof), at(155, 65.5, drName(meta.by))],
+    h('div', { class: 'cnpb', style: `left:${X + cal.dx}mm;top:${(p.back ? BACK_TOP : FRONT_TOP) + cal.dy}mm;width:${cal.w - 2 * X}mm` }, p.items))));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
-  const st = h('style', {}, `@page { size: ${cal.w}mm ${cal.h}mm; margin: ${TOP}mm 0 12mm 0; }`);
+  const st = h('style', {}, `@page { size: ${cal.w}mm ${cal.h}mm; margin: 0; }`);
   document.head.append(st);
+  if (pages.length > 1) toast('Print double-sided (flip on long edge): odd pages are the front of the sheet, even pages the back.');
   window.print();
   st.remove(); document.body.classList.remove('print-sheet'); sheet.remove();
 }
