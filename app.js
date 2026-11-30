@@ -4588,6 +4588,9 @@ function printPreopPlain(a, f) {
 // Clinical Notes sheet positions (mm). v165: Nidhi found the details sit right when moved 12 mm right and 15 mm down, so that
 // is now built in; the Line up offsets move only the details in the blanks, and the notes stay inside the sheet.
 const CN_HX = 12, CN_HY = 15, CN_X = 12, CN_FRONT_TOP = 103, CN_BACK_TOP = 61;
+// v167: the notes sit where they did in v164 (moved with the details: 24 mm from the left, 103 mm / 61 mm down, plus Line up), and only
+// their right edge is pulled in 12 mm from the sheet's edge so nothing is cut off (Nidhi, 2026-11-30: "bring the previous alignment").
+const cnBox = (cal, top) => { const left = CN_X + CN_HX + cal.dx; return { left, top: top + cal.dy, width: cal.w - left - 12 }; };
 function sheetCal() {
   let c = {};
   try { c = JSON.parse(localStorage.getItem('preop-sheet') || '{}'); } catch (e) { c = {}; }
@@ -4612,7 +4615,7 @@ function printPreopSheet(a, f, cal) {
   const sheet = h('div', { id: 'sheet-root', class: 'cnsheet', style: `width:${cal.w}mm;height:${cal.h}mm` },
     at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(f.written)), at(172, 51, a.ip_no || ''),
     at(27, 65, f.prof), at(155, 65.5, drName(f.by)),
-    h('div', { class: 'cnbody', style: `left:${CN_X}mm;top:${CN_FRONT_TOP}mm;width:${cal.w - 2 * CN_X}mm;font-size:${cal.fs || 11.5}pt` }, h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)));
+    h('div', { class: 'cnbody', style: (({ left, top, width }) => `left:${left}mm;top:${top}mm;width:${width}mm;font-size:${cal.fs || 11.5}pt`)(cnBox(cal, CN_FRONT_TOP)) }, h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
@@ -4858,14 +4861,14 @@ function printWorkupPlain(a, f, meta) {
 function printWorkupSheet(a, f, meta) {
   const t = wuTemplate(f.tpl);
   const cal = sheetCal();
-  const X = CN_X, BOT = 12, FRONT_TOP = CN_FRONT_TOP, BACK_TOP = CN_BACK_TOP, PX = 96 / 25.4;
-  const FS = cal.fs || 11.5, meas = h('div', { class: 'cnmeasure', style: `width:${cal.w - 2 * X}mm;font-size:${FS}pt` });
+  const BX = cnBox(cal, 0), BOT = 12, FRONT_TOP = CN_FRONT_TOP, BACK_TOP = CN_BACK_TOP, PX = 96 / 25.4;
+  const FS = cal.fs || 11.5, meas = h('div', { class: 'cnmeasure', style: `width:${BX.width}mm;font-size:${FS}pt` });
   document.body.append(meas);
   const tall = (el) => { meas.replaceChildren(el); const v = meas.offsetHeight; meas.replaceChildren(); return v; };
   const pages = [];
   let cur = null, used = 0;
   const newPage = () => { cur = { back: pages.length % 2 === 1, items: [], vitals: false }; pages.push(cur); used = 0; };
-  const room = () => (cal.h - BOT - (cur.back ? BACK_TOP : FRONT_TOP)) * PX - used;
+  const room = () => (cal.h - BOT - (cur.back ? BACK_TOP : FRONT_TOP) - cal.dy) * PX - used;
   const place = (el, hgt) => { cur.items.push(el); used += hgt; };
   // A long paragraph is cut at a word so it carries on over the page.
   const cut = (el, space) => {
@@ -4916,7 +4919,7 @@ function printWorkupSheet(a, f, meta) {
     p.back
       ? [] // the back's Temp/Pulse/Resp/B.P./Weight row stays blank for hand-writing (Nidhi, v165); vitals print in the examination
       : [at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(meta.written)), at(172, 51, a.ip_no || ''), at(27, 65, meta.prof), at(155, 65.5, drName(meta.by))],
-    h('div', { class: 'cnpb', style: `left:${X}mm;top:${p.back ? BACK_TOP : FRONT_TOP}mm;width:${cal.w - 2 * X}mm;font-size:${FS}pt` }, p.items))));
+    h('div', { class: 'cnpb', style: `left:${BX.left}mm;top:${(p.back ? BACK_TOP : FRONT_TOP) + cal.dy}mm;width:${BX.width}mm;font-size:${FS}pt` }, p.items))));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
