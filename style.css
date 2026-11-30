@@ -1106,3 +1106,4 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
   #sheet-root.cnpages .cnpb { position: absolute; display: flow-root; }
   #sheet-root.cnpages .cnvital { font-size: 10.5pt; }
 }
+.cnsize { max-width: 16rem; margin-top: .8rem; }

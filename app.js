@@ -4530,7 +4530,7 @@ async function preopPopup(a) {
   const ivfKnown = PREOP_FLUIDS.includes(f.ivf) || f.ivf === 'none';
   abx3box.hidden = !f.abx3; add3.hidden = !!f.abx3;
   const cal = sheetCal();
-  const calIn = (k, label) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), h('input', { type: 'number', step: k.startsWith('d') ? 1 : 1, value: cal[k], class: 'short', oninput: (e) => { cal[k] = parseFloat(e.target.value) || 0; try { localStorage.setItem('preop-sheet', JSON.stringify(cal)); } catch (x) { /* storage blocked */ } } }));
+  const calIn = (k, label) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), h('input', { type: 'number', step: k.startsWith('d') ? 1 : 1, value: cal[k], class: 'short', oninput: (e) => { cal[k] = parseFloat(e.target.value) || 0; try { localStorage.setItem('preop-sheet', JSON.stringify({ ...sheetCal(), [k]: cal[k] })); } catch (x) { /* storage blocked */ } } }));
   const save = async (quiet) => {
     if (!canEdit()) return;
     try { await api('PUT', '/api/preop/' + encodeURIComponent(a.id), { f }); if (!quiet) toast('Pre-op instructions saved'); } catch (e) { toast(e.message, true); }
@@ -4568,10 +4568,10 @@ async function preopPopup(a) {
       h('div', { class: 'btns end' },
         canEdit() ? h('button', { type: 'button', class: 'ghost', onclick: () => save() }, 'Save') : null,
         h('button', { type: 'button', class: 'ghost', onclick: async () => { await save(true); printPreopPlain(a, f); } }, 'Print (A4)'),
-        h('button', { type: 'button', class: 'primary', onclick: async () => { await save(true); printPreopSheet(a, f, cal); } }, 'Print on Clinical Notes sheet')),
+        h('button', { type: 'button', class: 'primary', onclick: async () => { await save(true); printPreopSheet(a, f, { ...cal, fs: sheetCal().fs }); } }, 'Print on Clinical Notes sheet')),
       h('details', { class: 'preopcal' }, h('summary', { class: 'small' }, 'Line up the Clinical Notes print (kept on this device)'),
         h('p', { class: 'small muted' }, 'First print on plain paper and hold it over a Clinical Notes sheet against the light. Move the text right or down in mm (minus for left or up). Paper size is the sheet\'s size in mm; set the same custom size in the printer.'),
-        h('div', { class: 'preoprow' }, calIn('dx', 'Move right (mm)'), calIn('dy', 'Move down (mm)'), calIn('w', 'Paper width (mm)'), calIn('h', 'Paper height (mm)'))))));
+        cnSizePick(), h('div', { class: 'preoprow' }, calIn('dx', 'Move right (mm)'), calIn('dy', 'Move down (mm)'), calIn('w', 'Paper width (mm)'), calIn('h', 'Paper height (mm)'))))));
   ivfOther.hidden = ivfKnown; showOther(); showRate(); showBowel(); draw();
 }
 function printPreopPlain(a, f) {
@@ -4598,13 +4598,21 @@ function sheetCal() {
   }
   return { dx: 0, dy: 0, w: 215, h: 282, ...c };
 }
+// Text size of the notes on Clinical Notes sheets (pt), kept on this device; the patient details stay the same size.
+const CN_SIZES = [[11.5, 'Normal'], [12.5, 'Larger'], [13.5, 'Large'], [14.5, 'Extra large']];
+function cnSizePick() {
+  const cal = sheetCal();
+  return h('label', { class: 'field cnsize' }, h('span', { class: 'flabel' }, 'Text size on Clinical Notes sheet'),
+    h('select', { onchange: (e) => { const c = sheetCal(); c.fs = parseFloat(e.target.value); try { localStorage.setItem('preop-sheet', JSON.stringify(c)); } catch (x) { /* storage blocked */ } } },
+      CN_SIZES.map(([v, l]) => h('option', { value: v, selected: (cal.fs || 11.5) === v }, l))));
+}
 const cnAt = (cal) => (x, y, text, cls = '') => h('div', { class: 'cnv ' + cls, style: `left:${x + CN_HX + cal.dx}mm;top:${y + CN_HY + cal.dy}mm` }, text);
 function printPreopSheet(a, f, cal) {
   const at = cnAt(cal);
   const sheet = h('div', { id: 'sheet-root', class: 'cnsheet', style: `width:${cal.w}mm;height:${cal.h}mm` },
     at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(f.written)), at(172, 51, a.ip_no || ''),
     at(27, 65, f.prof), at(155, 65.5, drName(f.by)),
-    h('div', { class: 'cnbody', style: `left:${CN_X}mm;top:${CN_FRONT_TOP}mm;width:${cal.w - 2 * CN_X}mm` }, h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)));
+    h('div', { class: 'cnbody', style: `left:${CN_X}mm;top:${CN_FRONT_TOP}mm;width:${cal.w - 2 * CN_X}mm;font-size:${cal.fs || 11.5}pt` }, h('div', { class: 'preoptitle' }, preopTitle(f)), preopList(f)));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
@@ -4812,6 +4820,7 @@ async function workupPopup(a) {
       h('div', { class: 'wutpl small muted' }, `Template: ${t.group === t.name ? t.name : t.group + ' · ' + t.name}`, ' ',
         h('button', { type: 'button', class: 'ghost small', onclick: () => body.replaceChildren(chooser(), h('button', { type: 'button', class: 'ghost small', onclick: drawForm }, 'Keep this one')) }, 'Change template')),
       ...parts,
+      cnSizePick(),
       h('div', { class: 'btns end' },
         canEdit() ? h('button', { type: 'button', class: 'ghost', onclick: () => save() }, 'Save') : null,
         canEdit() ? h('button', { type: 'button', class: 'ghost', onclick: async () => {
@@ -4850,7 +4859,7 @@ function printWorkupSheet(a, f, meta) {
   const t = wuTemplate(f.tpl);
   const cal = sheetCal();
   const X = CN_X, BOT = 12, FRONT_TOP = CN_FRONT_TOP, BACK_TOP = CN_BACK_TOP, PX = 96 / 25.4;
-  const meas = h('div', { class: 'cnmeasure', style: `width:${cal.w - 2 * X}mm` });
+  const FS = cal.fs || 11.5, meas = h('div', { class: 'cnmeasure', style: `width:${cal.w - 2 * X}mm;font-size:${FS}pt` });
   document.body.append(meas);
   const tall = (el) => { meas.replaceChildren(el); const v = meas.offsetHeight; meas.replaceChildren(); return v; };
   const pages = [];
@@ -4861,7 +4870,7 @@ function printWorkupSheet(a, f, meta) {
   // A long paragraph is cut at a word so it carries on over the page.
   const cut = (el, space) => {
     const tx = el.classList.contains('wutext') && !el.children.length ? el : el.querySelector(':scope > .wutext');
-    if (!tx || space < 3 * 22) return null;
+    if (!tx || space < 3 * FS * 1.4 * 96 / 72) return null;
     const words = tx.textContent.split(/(?<=\s)/);
     let lo = 1, hi = words.length - 1, best = 0;
     while (lo <= hi) {
@@ -4895,7 +4904,7 @@ function printWorkupSheet(a, f, meta) {
     kids.forEach((el, i) => {
       if (el.classList.contains('wuhead') && kids[i + 1]) {
         // keep a heading with the first line under it
-        const need = tall(el) + Math.min(tall(kids[i + 1]), 3 * 22);
+        const need = tall(el) + Math.min(tall(kids[i + 1]), 3 * FS * 1.4 * 96 / 72);
         if (need > room() && used) newPage();
       }
       put(el);
@@ -4907,7 +4916,7 @@ function printWorkupSheet(a, f, meta) {
     p.back
       ? [] // the back's Temp/Pulse/Resp/B.P./Weight row stays blank for hand-writing (Nidhi, v165); vitals print in the examination
       : [at(14, 50, a.name, 'cnname'), at(75, 51, ageSex(a, S.meta.today)), at(125, 51, fmtDate(meta.written)), at(172, 51, a.ip_no || ''), at(27, 65, meta.prof), at(155, 65.5, drName(meta.by))],
-    h('div', { class: 'cnpb', style: `left:${X}mm;top:${p.back ? BACK_TOP : FRONT_TOP}mm;width:${cal.w - 2 * X}mm` }, p.items))));
+    h('div', { class: 'cnpb', style: `left:${X}mm;top:${p.back ? BACK_TOP : FRONT_TOP}mm;width:${cal.w - 2 * X}mm;font-size:${FS}pt` }, p.items))));
   document.getElementById('sheet-root')?.remove();
   document.body.append(sheet);
   document.body.classList.add('print-sheet');
