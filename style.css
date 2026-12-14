@@ -1113,3 +1113,4 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
 .preopprev textarea { width: 100%; font-family: inherit; margin-top: .4rem; }
 .preopprev input { width: 100%; font-weight: 700; margin-top: .4rem; }
 .otroom.otother { font: inherit; text-align: left; cursor: pointer; border-style: dashed; }
+.otmoverow > input.short, .otseg + input.short { width: 8rem; max-width: 8rem; flex: 0 0 8rem; }

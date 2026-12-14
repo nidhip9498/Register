@@ -2490,15 +2490,20 @@ function otMoveForm(l, opts) {
   const reason = opts.reason ? h('input', { placeholder: 'Reason (optional), e.g. OT time over' }) : null;
   const seg = h('div', { class: 'seg otseg' });
   const btns = h('div', { class: 'btns' });
-  const draw = () => {
-    seg.replaceChildren(...OT_ROOMS.map(([o]) => h('button', { type: 'button', class: o === pick ? 'on' : '', disabled: otBlocked(o) || (o === l.ot && date.value === l.date), title: otBlocked(o) ? `${otName(o)} is blocked` : '', onclick: () => { pick = o; draw(); } }, o)));
-    const to = pick ? `${otName(pick)}${date.value !== l.date ? `, ${fmtDate(date.value)}` : ''}` : '';
-    btns.replaceChildren(...opts.actions.map((a) => h('button', { type: 'button', class: a.cls || 'ghost small', disabled: !pick || (pick === l.ot && date.value === l.date),
-      onclick: async () => { try { await a.run(pick, date.value, reason ? reason.value : ''); } catch (x) { toast(x.message, true); } } }, pick ? a.label(to) : a.label('…'))));
+  // "Other": any OT number, typed in (follows the Other OT lock; Nidhi, 2026-12-14).
+  const otherNo = h('input', { class: 'short', placeholder: 'OT number', inputmode: 'numeric', maxlength: 4, oninput: () => draw(true) });
+  const draw = (typing) => {
+    if (!typing) seg.replaceChildren(...OT_ROOMS.map(([o]) => h('button', { type: 'button', class: o === pick ? 'on' : '', disabled: otBlocked(o) || (o === l.ot && date.value === l.date), title: otBlocked(o) ? `${otName(o)} is blocked` : '', onclick: () => { pick = o; draw(); } }, o)),
+      h('button', { type: 'button', class: pick === 'other' ? 'on' : '', disabled: otBlocked('free'), title: otBlocked('free') ? 'Other OT is locked' : 'Type the OT number', onclick: () => { pick = 'other'; draw(); otherNo.focus(); } }, 'Other'));
+    otherNo.hidden = pick !== 'other';
+    const ot = pick === 'other' ? (/^[0-9A-Z]{1,4}$/.test(cleanOt(otherNo.value)) ? cleanOt(otherNo.value) : '') : pick;
+    const to = ot ? `${otName(ot)}${date.value !== l.date ? `, ${fmtDate(date.value)}` : ''}` : '';
+    btns.replaceChildren(...opts.actions.map((a) => h('button', { type: 'button', class: a.cls || 'ghost small', disabled: !ot || (ot === l.ot && date.value === l.date),
+      onclick: async () => { try { await a.run(ot, date.value, reason ? reason.value : ''); } catch (x) { toast(x.message, true); } } }, ot ? a.label(to) : a.label('…'))));
   };
   draw();
   return h('div', { class: 'otmove' }, h('div', { class: 'small b' }, opts.title),
-    h('div', { class: 'otmoverow' }, seg, h('label', { class: 'small' }, 'Day', date)), reason, btns);
+    h('div', { class: 'otmoverow' }, seg, otherNo, h('label', { class: 'small' }, 'Day', date)), reason, btns);
 }
 function repostForm(l, e) {
   const go = async (ot, date, reason, keep) => {
