@@ -1112,3 +1112,4 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
 .preopcustom .preopsubl { padding-left: 4mm; }
 .preopprev textarea { width: 100%; font-family: inherit; margin-top: .4rem; }
 .preopprev input { width: 100%; font-weight: 700; margin-top: .4rem; }
+.otroom.otother { font: inherit; text-align: left; cursor: pointer; border-style: dashed; }

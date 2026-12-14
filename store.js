@@ -403,7 +403,7 @@ const Store = (() => {
 
   route('GET', '/api/meta', ANY, () => ({
     sections: getBedSections(), params: params(), bedsText: getSetting('beds'),
-    units: getUnits(), unitsText: getSetting('units'), emergencyBeds: getEmergencyBeds(), otBlocked: OTS.filter((o) => roomBlocked(o)), icuBeds: getIcuBeds(), theme: getSetting('theme') || 'auto', today: today(),
+    units: getUnits(), unitsText: getSetting('units'), emergencyBeds: getEmergencyBeds(), otBlocked: [...OTS, 'free'].filter((o) => roomBlocked(o)), icuBeds: getIcuBeds(), theme: getSetting('theme') || 'auto', today: today(),
     // Everyone with initials, for the scrub-team tiles.
     people: all('user').filter((u) => u.active && u.initials).map((u) => ({ initials: u.initials, name: u.name, role: u.role })),
   }));
@@ -1148,7 +1148,10 @@ const Store = (() => {
   });
 
   // ---------- OT lists: one list per OT per day, each with its patients (recognised by UHID) ----------
+  // An "Other OT" tile ('free') where any OT number (e.g. 9) is typed (Nidhi, 2026-12-14). It stays locked until the admin unlocks it.
   const OTS = ['11', '12', '13', '14', '15', '16'];
+  const LOCKED_AT_START = ['free'];
+  const validOt = (ot) => /^[0-9A-Za-z]{1,4}$/.test(ot) && ot !== 'free';
   const otEntries = (listId) => all('otentry').filter((e) => e.list_id === listId).sort((x, y) => (x.order || 0) - (y.order || 0));
   const getOtList = (id) => { const l = get(id); if (!l || !id.startsWith('otlist:')) throw new HttpError(404, 'List not found'); return l; };
   // Any change to a list's patients counts as an edit of the list (shown as "last edited" on screen).
@@ -1277,13 +1280,18 @@ const Store = (() => {
   const roomKind = (ot) => { const r = get('otroom:' + ot); return (r && r.kind) || 'Routine'; };
   route('GET', '/api/otrooms', ANY, () => Object.fromEntries(OTS.map((ot) => [ot, roomKind(ot)])));
   // Only the admin marks an OT Routine / Emergency or blocks it (OTs not running yet). A blocked OT keeps its old lists but takes no new ones.
-  const roomBlocked = (ot) => { const r = get('otroom:' + ot); return !!(r && r.blocked); };
+  const roomBlocked = (ot) => {
+    if (ot !== 'free' && !OTS.includes(ot)) return roomBlocked('free'); // a typed OT number follows the Other OT tile
+    const r = get('otroom:' + ot);
+    return r ? !!r.blocked : LOCKED_AT_START.includes(ot);
+  };
   route('PUT', '/api/otrooms/:ot', ADMIN, ({ body, params: p }) => {
-    if (!OTS.includes(p.ot)) throw new HttpError(404, 'No such OT');
+    if (p.ot !== 'free' && !validOt(p.ot)) throw new HttpError(404, 'No such OT');
+    if (body.blocked != null && p.ot !== 'free' && !OTS.includes(p.ot)) throw new HttpError(400, 'Lock or unlock the Other OT tile instead');
     const cur = get('otroom:' + p.ot) || {};
     if (body.blocked != null) {
       put('otroom:' + p.ot, 'otroom', { kind: cur.kind || 'Routine', blocked: !!body.blocked });
-      audit(body.blocked ? 'block OT' : 'unblock OT', `OT ${p.ot}`);
+      audit(body.blocked ? 'block OT' : 'unblock OT', p.ot === 'free' ? 'Other OT' : `OT ${p.ot}`);
       return { ok: true, blocked: !!body.blocked };
     }
     const kind = KINDS.includes(body.kind) ? body.kind : 'Routine';
@@ -1294,7 +1302,7 @@ const Store = (() => {
     return { ok: true, kind };
   });
   function newOtList(ot, date, body = {}) {
-    if (roomBlocked(ot)) throw new HttpError(400, `OT ${ot} is blocked. Pick another OT.`);
+    if (roomBlocked(ot)) throw new HttpError(400, OTS.includes(ot) ? `OT ${ot} is blocked. Pick another OT.` : 'Other OT is locked. Ask the admin to unlock it.');
     // The surgeon starts from the last list of the same OT. KEEP OT WARM is printed on every list, so the note starts empty.
     const last = all('otlist').filter((l) => l.ot === ot).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
     const id = 'otlist:' + uuid();
@@ -1304,7 +1312,7 @@ const Store = (() => {
   }
   route('POST', '/api/otlists', ANY, ({ body }) => {
     const ot = str(body.ot, 4), date = body.date;
-    if (!OTS.includes(ot)) throw new HttpError(400, 'Pick an OT');
+    if (!validOt(ot)) throw new HttpError(400, 'Pick an OT');
     if (!isDate(date)) throw new HttpError(400, 'Pick a date');
     const have = all('otlist').find((l) => l.ot === ot && l.date === date);
     if (have) return { ...listOut(have), existed: true };
@@ -1339,7 +1347,7 @@ const Store = (() => {
   route('POST', '/api/otlists/:id/shift', ANY, ({ body, params: p }) => {
     const l = getOtList(p.id);
     const ot = str(body.ot, 4), date = isDate(body.date) ? body.date : l.date;
-    if (!OTS.includes(ot)) throw new HttpError(400, 'Pick an OT');
+    if (!validOt(ot)) throw new HttpError(400, 'Pick an OT');
     if (ot === l.ot && date === l.date) throw new HttpError(400, 'Pick another OT or day');
     if (roomBlocked(ot)) throw new HttpError(400, `OT ${ot} is blocked. Pick another OT.`);
     const when = date.split('-').reverse().join('/');
@@ -1418,7 +1426,7 @@ const Store = (() => {
     const e = getEntry(p.id);
     if (e.cancelled) throw new HttpError(400, `${e.name} has already been reposted`);
     const ot = str(body.ot, 4), date = body.date, reason = str(body.reason, 200), keep = !!body.keep;
-    if (!OTS.includes(ot)) throw new HttpError(400, 'Pick an OT');
+    if (!validOt(ot)) throw new HttpError(400, 'Pick an OT');
     if (!isDate(date)) throw new HttpError(400, 'Pick a date');
     const from = getOtList(e.list_id);
     if (from.ot === ot && from.date === date) throw new HttpError(400, 'Pick another day or OT');

@@ -1967,7 +1967,26 @@ function notesRow(a, cols) {
 
 const OT_ROOMS = [['11', 'Routine'], ['12', 'Routine'], ['13', ''], ['14', ''], ['15', ''], ['16', 'Emergency']];
 // OTs the admin has blocked (not running yet): their old lists stay, but no new list can be made there.
-const otBlocked = (ot) => ((S.meta && S.meta.otBlocked) || []).includes(ot);
+const otBlocked = (ot) => { const b = (S.meta && S.meta.otBlocked) || []; return b.includes(ot) || (!OT_ROOMS.some(([o]) => o === ot) && b.includes('free')); };
+// "Other OT": a tile where any OT number is typed (Nidhi, 2026-12-14). Locked until the admin unlocks it, like OT 9.
+const otSort = (x, y) => (parseFloat(x) || 999) - (parseFloat(y) || 999) || (x < y ? -1 : x > y ? 1 : 0);
+const cleanOt = (v) => String(v || '').trim().replace(/^ot\s*/i, '').toUpperCase();
+function otherOtModal() {
+  const admin = S.user.role === 'admin';
+  const no = h('input', { name: 'otno', required: true, inputmode: 'numeric', autocomplete: 'off', placeholder: 'e.g. 7', maxlength: 4 });
+  const form = modal('Other OT', h('div', { class: 'grid1' }, h('label', {}, 'OT number', no),
+    admin ? h('button', { type: 'button', class: 'ghost danger small', onclick: async () => {
+      if (!confirm('Lock the Other OT tile? No new lists can be made for other OT numbers until you unlock it. Earlier lists stay.')) return;
+      try { await api('PUT', '/api/otrooms/free', { blocked: true }); S.meta = await api('GET', '/api/meta'); document.getElementById('modal-root').replaceChildren(); toast('Other OT locked'); render(); } catch (e) { toast(e.message, true); }
+    } }, 'Lock Other OT') : ''),
+  async () => {
+    const ot = cleanOt(no.value);
+    if (!/^[0-9A-Z]{1,4}$/.test(ot)) throw new Error('Type the OT number, e.g. 7');
+    location.hash = 'ot/' + ot;
+  }, 'Open');
+  setTimeout(() => no.focus(), 50);
+  return form;
+}
 const BLOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>';
 const DAY_CARE = 'MCH2/PAR';
 const otName = (ot) => `OT ${ot}`;
@@ -2080,7 +2099,7 @@ async function otHomeView(main) {
   const dates = [...new Set(lists.map((l) => l.date))].sort();
   const prev = dates.filter((d) => d < day).pop(), next = dates.find((d) => d > day);
   const goDay = (d) => { S.otDay = d === today ? null : d; render(); };
-  const todays = lists.filter((l) => l.date === day).sort((x, y) => (x.ot < y.ot ? -1 : 1));
+  const todays = lists.filter((l) => l.date === day).sort((x, y) => otSort(x.ot, y.ot));
   const full = await Promise.all(todays.map((l) => api('GET', '/api/otlists/' + encodeURIComponent(l.id))));
   main.append(
     h('div', { class: 'toolbar' }, h('h2', {}, 'OT Lists'),
@@ -2091,7 +2110,13 @@ async function otHomeView(main) {
         if (S.user.role !== 'admin' || !confirm(`Unblock ${otName(ot)}?`)) return;
         try { await api('PUT', '/api/otrooms/' + ot, { blocked: false }); S.meta = await api('GET', '/api/meta'); toast(`${otName(ot)} unblocked`); render(); } catch (e) { toast(e.message, true); }
       } }, h('b', {}, otName(ot)))
-      : h('a', { class: 'otroom' + (kinds[ot] === 'Emergency' ? ' emerg' : ''), href: '#ot/' + ot }, h('b', {}, otName(ot))))),
+      : h('a', { class: 'otroom' + (kinds[ot] === 'Emergency' ? ' emerg' : ''), href: '#ot/' + ot }, h('b', {}, otName(ot)))),
+      otBlocked('free')
+        ? h('div', { class: 'otroom blocked', title: 'Locked: the admin can unlock it', onclick: async () => {
+          if (S.user.role !== 'admin' || !confirm('Unlock the Other OT tile? Anyone signed in can then make a list for any OT number.')) return;
+          try { await api('PUT', '/api/otrooms/free', { blocked: false }); S.meta = await api('GET', '/api/meta'); toast('Other OT unlocked'); render(); } catch (e) { toast(e.message, true); }
+        } }, h('b', {}, 'Other OT'), h('small', {}, 'Locked'))
+        : h('button', { type: 'button', class: 'otroom otother', onclick: otherOtModal }, h('b', {}, 'Other OT'), h('small', {}, 'Type the OT number'))),
     h('div', { class: 'otsearchrow' }, otSearchBox(), h('button', { type: 'button', class: 'link viewall', onclick: allOtListsPopup }, 'View all OT lists')),
     h('div', { class: 'otdaynav' },
       h('button', { type: 'button', class: 'ghost small', disabled: !prev, title: prev ? `Previous OT day: ${fmtDay(prev)}` : 'No earlier lists', 'aria-label': 'Previous OT day', onclick: () => goDay(prev) }, '‹'),
@@ -2221,7 +2246,7 @@ async function otDatesView(main, ot) {
   main.append(
     h('div', { class: 'toolbar' }, h('a', { class: 'button ghost', href: '#ot' }, '‹ OT Lists'), h('h2', {}, otName(ot)),
       h('div', { class: 'actions' },
-        admin && h('button', { class: 'ghost' + (blocked ? '' : ' danger'), onclick: () => (blocked ? setBlocked(false) : askBlock()) }, blocked ? 'Unblock OT' : 'Block OT'),
+        admin && OT_ROOMS.some(([o]) => o === ot) && h('button', { class: 'ghost' + (blocked ? '' : ' danger'), onclick: () => (blocked ? setBlocked(false) : askBlock()) }, blocked ? 'Unblock OT' : 'Block OT'),
         !blocked && h('button', { class: 'primary', onclick: () => createOtListModal(ot) }, '+ Create list'))),
     blocked ? (() => { const p = h('p', { class: 'blockednote' }); p.innerHTML = BLOCK_SVG; p.append(` ${otName(ot)} is blocked. Earlier lists are kept below; no new lists until the admin unblocks it.`); return p; })() : '',
     blockBox,
@@ -2309,16 +2334,24 @@ function monthGroups(lists) {
 
 // Pick an OT and a date. Opens the list (an existing one if that OT already has a list that day).
 function createOtListModal(ot = '11', onCreated) {
-  let pick = ot;
+  const fixed = (o) => OT_ROOMS.some(([x]) => x === o);
+  let pick = fixed(ot) ? ot : 'other';
   const seg = h('div', { class: 'seg otseg' });
-  if (otBlocked(pick)) pick = (OT_ROOMS.find(([o]) => !otBlocked(o)) || [pick])[0];
-  const drawSeg = () => seg.replaceChildren(...OT_ROOMS.map(([o]) => h('button', { type: 'button', class: o === pick ? 'on' : '', disabled: otBlocked(o), title: otBlocked(o) ? `${otName(o)} is blocked` : '', onclick: () => { pick = o; drawSeg(); } }, o)));
+  const otherNo = h('input', { class: 'short', placeholder: 'OT number', inputmode: 'numeric', maxlength: 4, value: fixed(ot) ? '' : ot });
+  if (pick !== 'other' && otBlocked(pick)) pick = (OT_ROOMS.find(([o]) => !otBlocked(o)) || [pick])[0];
+  const drawSeg = () => {
+    seg.replaceChildren(...OT_ROOMS.map(([o]) => h('button', { type: 'button', class: o === pick ? 'on' : '', disabled: otBlocked(o), title: otBlocked(o) ? `${otName(o)} is blocked` : '', onclick: () => { pick = o; drawSeg(); } }, o)),
+      h('button', { type: 'button', class: pick === 'other' ? 'on' : '', disabled: otBlocked('free'), title: otBlocked('free') ? 'Other OT is locked' : 'Type the OT number', onclick: () => { pick = 'other'; drawSeg(); otherNo.focus(); } }, 'Other'));
+    otherNo.hidden = pick !== 'other';
+  };
   drawSeg();
   modal('Create OT list', h('div', { class: 'grid1' },
-    h('div', { class: 'field' }, h('span', { class: 'flabel' }, 'OT'), seg),
+    h('div', { class: 'field' }, h('span', { class: 'flabel' }, 'OT'), seg, otherNo),
     h('label', {}, 'Date', h('input', { type: 'date', name: 'date', value: addDays(S.meta.today, 1), required: true }))),
   async (form) => {
-    const l = await api('POST', '/api/otlists', { ot: pick, date: form.date.value });
+    const otNo = pick === 'other' ? cleanOt(otherNo.value) : pick;
+    if (!/^[0-9A-Z]{1,4}$/.test(otNo)) throw new Error('Type the OT number');
+    const l = await api('POST', '/api/otlists', { ot: otNo, date: form.date.value });
     if (l.existed) toast(`${otName(l.ot)} already has a list on ${fmtDate(l.date)}. Opened it.`);
     if (onCreated) return onCreated(l);
     location.hash = 'otlist/' + encodeURIComponent(l.id);
