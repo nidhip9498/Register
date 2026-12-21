@@ -1114,3 +1114,7 @@ table.otlog td:nth-child(5) { white-space: nowrap; }
 .preopprev input { width: 100%; font-weight: 700; margin-top: .4rem; }
 .otroom.otother { font: inherit; text-align: left; cursor: pointer; border-style: dashed; }
 .otmoverow > input.short, .otseg + input.short { width: 8rem; max-width: 8rem; flex: 0 0 8rem; }
+/* v171: OT list print corner (Revised + printed date/time) */
+.otprint { position: relative; }
+.otprint .otcorner { position: absolute; top: 0; right: 0; text-align: right; font-size: 11.5px; line-height: 1.4; color: #000; }
+select.otrevised { width: auto; }

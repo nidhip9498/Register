@@ -2012,8 +2012,11 @@ const surgeonSelect = (val, blank, extra = [], attrs = {}) => {
 };
 const stampText = (t) => (t ? `${fmtDate(t.slice(0, 10))}, ${t.slice(11, 16)}` : '');
 // The OT list as a landscape A4 picture, laid out like the printout, to circulate on WhatsApp.
+// Top right of every OT list print: Revised / Revised (2)… when chosen, and when it was printed (Nidhi, 2026-12-21).
+const OT_REVISED = ['', 'Revised', ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `Revised (${n})`)];
+const otPrintedAt = () => { const d = new Date(); return `Printed: ${fmtDate(localStamp(d).slice(0, 10))}, ${clock(d)}`; };
 // Drawn straight onto a canvas so it works offline and the same on every phone.
-async function saveOtJpg(l, rows, extraNote) {
+async function saveOtJpg(l, rows, extraNote, revised = '') {
   const W = 1754, M = 70, FONT = 'Arial, Helvetica, sans-serif';
   const cols = [['SL NO', 4], ['WARD', 8], ['NAME', 12], ['AGE/SEX', 8], ['UHID', 9], ['DIAGNOSIS', 14], ['SURGERY', 15], ['CONSULTANT', 11], ['BLOOD ARRANGE', 9], ['SPECIAL REQ', 10]];
   const total = cols.reduce((n, c) => n + c[1], 0), tw = W - 2 * M;
@@ -2050,6 +2053,10 @@ async function saveOtJpg(l, rows, extraNote) {
   cv.width = W; cv.height = Math.max(1240, top + tableH + 150);
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
   g.fillStyle = '#000'; g.strokeStyle = '#000'; g.lineWidth = 2; g.textBaseline = 'top';
+  g.textAlign = 'right';
+  if (revised) { g.font = `bold 22px ${FONT}`; g.fillText(revised, W - M, M); }
+  g.font = `22px ${FONT}`; g.fillText(otPrintedAt(), W - M, M + (revised ? LH : 0));
+  g.textAlign = 'left';
   let y = M;
   for (const [font, text, bold] of titles) {
     g.font = font; const a = g.measureText(text).width;
@@ -2376,7 +2383,9 @@ async function otListView(main, id) {
   const extraNote = /^\s*keep\s*(the\s*)?ot\s*warm\s*$/i.test(l.note || '') ? '' : (l.note || '');
   const note = h('input', { value: extraNote, placeholder: 'Anything else to print on top', onchange: saveHead });
   const sheet = h('div', { class: 'printonly otprint' });
+  const revSel = h('select', { class: 'otrevised', title: 'Revised list?', onchange: () => drawSheet() }, OT_REVISED.map((t) => h('option', { value: t }, t || 'None')));
   const drawSheet = () => sheet.replaceChildren(
+    h('div', { class: 'otcorner' }, revSel.value ? h('b', {}, revSel.value) : '', revSel.value ? h('br') : '', otPrintedAt()),
     h('h1', {}, 'Department of Pediatric Surgery, MCH Block'), h('p', { class: 'c t2' }, `${l.kind || 'Routine'} OT List - `, h('b', {}, otName(l.ot))), h('p', { class: 'c' }, `(${shortDate(l.date)})`),
     l.surgeon && h('p', { class: 'c b' }, fullNames(l.surgeon).toUpperCase()), h('p', { class: 'c b' }, 'KEEP OT WARM'), extraNote && h('p', { class: 'c b' }, extraNote.toUpperCase()),
     h('table', {}, h('thead', {}, h('tr', {}, ['SL NO', 'WARD', 'NAME', 'AGE/SEX', 'UHID', 'DIAGNOSIS', 'SURGERY', 'CONSULTANT', 'BLOOD ARRANGE', 'SPECIAL REQ'].map((t) => h('th', {}, t)))),
@@ -2384,8 +2393,8 @@ async function otListView(main, id) {
         h('td', {}, e.uhid), h('td', {}, e.diagnosis), h('td', {}, e.surgery), h('td', {}, fullNames(e.consultant)), h('td', {}, e.blood), h('td', {}, e.special))))),
     h('div', { class: 'otfoot' }, h('b', {}, `DATE: ${fmtDate(S.meta.today)}`), h('b', {}, 'SIGNATURE')));
   drawSheet();
-  const doJpg = () => saveOtJpg(l, live.filter((e) => !e.case_cancelled), extraNote);
-  const doPrint = () => { const st = h('style', {}, '@page { size: A4 landscape; margin: 16mm 15mm; }'); document.head.append(st); window.print(); st.remove(); };
+  const doJpg = () => saveOtJpg(l, live.filter((e) => !e.case_cancelled), extraNote, revSel.value);
+  const doPrint = () => { drawSheet(); const st = h('style', {}, '@page { size: A4 landscape; margin: 16mm 15mm; }'); document.head.append(st); window.print(); st.remove(); };
   const move = async (e, dir) => { try { await api('POST', `/api/otentries/${encodeURIComponent(e.id)}/move`, { dir }); reload(); } catch (x) { toast(x.message, true); } };
   const card = (e, i) => h('div', { class: 'card otentry' + (e.case_cancelled ? ' casecancelled' : ''), 'data-entry': e.id },
     e.case_cancelled && h('p', { class: 'cctag' }, caseCancelText(e.case_cancelled), ' ', h('button', { type: 'button', class: 'link small', onclick: () => undoCaseCancel(e, reload) }, 'Undo')),
@@ -2423,7 +2432,7 @@ async function otListView(main, id) {
   main.append(
     h('div', { class: 'toolbar noprint' }, h('a', { class: 'button ghost', href: '#ot/' + l.ot }, '‹ ' + otName(l.ot)),
       h('h2', {}, `${otName(l.ot)} · `, fmtDay(l.date)),
-      h('div', { class: 'actions' }, h('button', { class: 'ghost', onclick: doPrint }, 'Print'), h('button', { class: 'ghost', onclick: doJpg }, 'Save as JPG'),
+      h('div', { class: 'actions' }, revSel, h('button', { class: 'ghost', onclick: doPrint }, 'Print'), h('button', { class: 'ghost', onclick: doJpg }, 'Save as JPG'),
         h('button', { class: 'ghost', onclick: () => { shiftBox.hidden = !shiftBox.hidden; } }, 'Shift list'),
         h('button', { class: 'ghost danger', onclick: async () => {
           if (!confirm(`Delete the whole ${otName(l.ot)} list for ${fmtDate(l.date)}${live.length ? ` with its ${live.length} patients` : ''}?`)) return;
