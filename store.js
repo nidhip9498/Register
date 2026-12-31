@@ -1821,6 +1821,7 @@ const Store = (() => {
   route('GET', '/api/audit', ADMIN, () => all('audit').sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 500).map((a) => ({ ...a, name: userName(a.user_id) })));
 
   // A full, unencrypted copy of the ward's data saved as a file on this device.
+  route('POST', '/api/export-logged', ADMIN, () => { audit('export all data', 'JSON'); return { ok: true }; });
   route('GET', '/api/export', ADMIN, () => ({ exported_at: stamp(), records: [...R.values()].filter((r) => r.data).map(({ id, type, data, ts }) => ({ id, type, data, ts })) }));
 
   async function handle(method, url, body) {

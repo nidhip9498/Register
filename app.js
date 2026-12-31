@@ -2940,7 +2940,9 @@ function adminBeds(body) {
       h('button', { class: 'primary', onclick: async () => {
         try { await api('PUT', '/api/beds', { text: ta.value }); S.meta = await api('GET', '/api/meta'); toast('Bed list saved'); } catch (e) { toast(e.message, true); }
       } }, 'Save bed list'),
-      h('button', { class: 'ghost', onclick: downloadBackup }, 'Download a backup file')));
+      h('button', { class: 'ghost', onclick: downloadBackup }, 'Download a backup file'),
+      h('button', { class: 'ghost', onclick: exportAllJson }, 'Export all data (JSON)')),
+    h('p', { class: 'small muted' }, 'Export all data: every section (Ward Register, Rounds, OT Lists, Logbook, Pre-op, ICU and more), the archive included, in one readable JSON file for moving to another system. Passwords and the ward passcode are never included. The file holds patient details: hand it over only through a hospital-approved route.'));
 }
 
 async function downloadBackup() {
@@ -2949,6 +2951,56 @@ async function downloadBackup() {
   const a = h('a', { href: URL.createObjectURL(blob), download: `ward-register-backup-${S.meta.today}.json` });
   document.body.append(a); a.click(); a.remove();
   toast('Backup downloaded. It is not encrypted, so keep it safe.');
+}
+
+// Export all data as one readable JSON file, section by section, for moving the register into another system (Nidhi, 2026-12-31).
+// Archived records (moved to the sheet's archive tab) are included and marked "archived": true. Users keep only name, initials and role.
+async function exportAllJson() {
+  toast('Preparing the export…');
+  let live, arch = [];
+  try { live = (await api('GET', '/api/export')).records; } catch (e) { return toast(e.message, true); }
+  try { arch = (await Sync.readArchive()).filter((r) => r && r.data); } catch (e) { if (!confirm(`The archive could not be read (${e.message}). Export without archived patients?`)) return; }
+  const seen = new Set(live.map((r) => r.id));
+  const recs = [...live.map((r) => ({ ...r, archived: false })), ...arch.filter((r) => !seen.has(r.id)).map((r) => ({ ...r, archived: true }))];
+  const of = (...types) => recs.filter((r) => types.includes(r.type)).map((r) => ({ id: r.id, ...(r.archived ? { archived: true } : {}), ...r.data }));
+  const icuBed = (b) => isIcu(b || '');
+  const adms = of('admission');
+  const lists = of('otlist'), entries = of('otentry');
+  const users = of('user').map(({ id, name, initials, role, active }) => ({ id, name, initials, role, active: !!active }));
+  const out = {
+    format: 'register-export-v1',
+    app: 'Register, Department of Pediatric Surgery',
+    exported_at: localStamp(new Date()),
+    exported_by: S.user.name,
+    notes: [
+      'Each record keeps its id. Fields ending in _id point to another record by its id (admission_id -> ward_register.admissions or icu_register.admissions, list_id -> ot_lists.lists).',
+      'Fields such as by, filled_by, created_by, updated_by, user_id hold a user id: look it up in users.',
+      'Dates are yyyy-mm-dd; times are yyyy-mm-dd hh:mm:ss in Indian time.',
+      'archived: true marks a record that had been moved to the archive (patients discharged over a year earlier).',
+      'See DATA-DICTIONARY.md in the code handover for every field.',
+    ],
+    sections: {
+      ward_register: { admissions: adms.filter((a) => !icuBed(a.bed)), bed_moves: of('move'), shift_plan: of('plan') },
+      icu_register: { admissions: adms.filter((a) => icuBed(a.bed)) },
+      rounds: { entries: of('round'), consultant_notes: of('note'), round_fields: of('param'), ot_findings_and_instructions: of('ot'), worklist: of('work') },
+      ot_lists: { lists: lists.map((l) => ({ ...l, entries: entries.filter((e) => e.list_id === l.id).sort((x, y) => (x.order || 0) - (y.order || 0)) })), ot_rooms: of('otroom') },
+      logbook: { note: 'The Logbook is worked out from ot_lists: each entry with a scrub team (scrub = list of initials, in order) counts for those people on that list date.' },
+      preop: { instructions: of('preop') },
+      workup: { workups: of('workup'), templates: of('wutpl') },
+      icu: { progress_notes: of('pnote'), discharge_summaries: of('dsum'), investigations: of('inv', 'ix'), medicines: of('med'), ot_notes: of('otnote') },
+      duty_roster: of('roster'),
+      settings: of('setting'),
+      users,
+      activity_log: of('audit'),
+    },
+  };
+  const count = (x) => (Array.isArray(x) ? x.length : x && typeof x === 'object' ? Object.values(x).reduce((n, v) => n + count(v), 0) : 0);
+  out.counts = Object.fromEntries(Object.entries(out.sections).map(([k, v]) => [k, count(v)]));
+  const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `register-export-${S.meta.today}.json` });
+  document.body.append(a); a.click(); a.remove();
+  api('POST', '/api/export-logged').catch(() => {});
+  toast('Export downloaded. It holds patient details and is not encrypted: keep it safe.');
 }
 
 // ---------- Duty roster strip on the Ward Register ----------
