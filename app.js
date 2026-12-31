@@ -2984,7 +2984,7 @@ async function exportAllJson() {
       icu_register: { admissions: adms.filter((a) => icuBed(a.bed)) },
       rounds: { entries: of('round'), consultant_notes: of('note'), round_fields: of('param'), ot_findings_and_instructions: of('ot'), worklist: of('work') },
       ot_lists: { lists: lists.map((l) => ({ ...l, entries: entries.filter((e) => e.list_id === l.id).sort((x, y) => (x.order || 0) - (y.order || 0)) })), ot_rooms: of('otroom') },
-      logbook: { note: 'The Logbook is worked out from ot_lists: each entry with a scrub team (scrub = list of initials, in order) counts for those people on that list date.' },
+      logbook: { note: 'The Logbook is worked out, not stored: each OT list entry with a scrub team (scrub = initials in order; op_date or the list date) and each OT finding in rounds.ot_findings_and_instructions with a scrub team counts for those people. Cancelled entries do not count.' },
       preop: { instructions: of('preop') },
       workup: { workups: of('workup'), templates: of('wutpl') },
       icu: { progress_notes: of('pnote'), discharge_summaries: of('dsum'), investigations: of('inv', 'ix'), medicines: of('med'), ot_notes: of('otnote') },
